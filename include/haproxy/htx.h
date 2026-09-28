@@ -593,6 +593,9 @@ static inline struct htx_blk *htx_add_header(struct htx *htx, const struct ist n
 		blk->addr ^= prevblk->addr; prevblk->addr ^= blk->addr; blk->addr ^= prevblk->addr;
 		blk->info ^= prevblk->info; prevblk->info ^= blk->info; blk->info ^= prevblk->info;
 		blk = prevblk;
+
+		/* the payloads are not in the blocks order anymore */
+		htx->flags |= HTX_FL_UNORDERED;
 	}
 
 	/* The new block was moved before any block of a greater type, and the
@@ -637,6 +640,9 @@ static inline struct htx_blk *htx_add_trailer(struct htx *htx, const struct ist 
 		blk->addr ^= prevblk->addr; prevblk->addr ^= blk->addr; blk->addr ^= prevblk->addr;
 		blk->info ^= prevblk->info; prevblk->info ^= blk->info; blk->info ^= prevblk->info;
 		blk = prevblk;
+
+		/* the payloads are not in the blocks order anymore */
+		htx->flags |= HTX_FL_UNORDERED;
 	}
 
 	/* The new block was moved before any block of a greater type, and the
