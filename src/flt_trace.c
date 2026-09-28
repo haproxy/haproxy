@@ -149,7 +149,7 @@ trace_htx_hexdump(struct htx *htx, unsigned int offset, unsigned int len)
 
 		v = isttrim(v, len);
 		len -= v.len;
-		if (type == HTX_BLK_DATA)
+		if (htx_is_data_type(type))
 			trace_hexdump(v);
 	}
 }
@@ -162,12 +162,12 @@ trace_get_htx_datalen(struct htx *htx, unsigned int offset, unsigned int len)
 	uint32_t data = 0;
 
 	blk = htxret.blk;
-	if (blk && htxret.ret && htx_get_blk_type(blk) == HTX_BLK_DATA) {
+	if (blk && htxret.ret && htx_is_data_type(htx_get_blk_type(blk))) {
 		data += htx_get_blksz(blk) - htxret.ret;
 		blk = htx_get_next_blk(htx, blk);
 	}
 	while (blk) {
-		if (htx_get_blk_type(blk) != HTX_BLK_DATA)
+		if (!htx_is_data_type(htx_get_blk_type(blk)))
 			break;
 		data += htx_get_blksz(blk);
 		blk = htx_get_next_blk(htx, blk);
