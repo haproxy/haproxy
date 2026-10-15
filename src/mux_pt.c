@@ -646,6 +646,7 @@ static size_t mux_pt_done_ff(struct stconn *sc)
 
   out:
 	if (conn->flags & CO_FL_ERROR) {
+		mux_pt_report_term_evt(ctx, muxc_tevt_type_snd_err);
 		if (conn_xprt_read0_pending(conn))
 			se_fl_set(ctx->sd, SE_FL_EOS);
 		se_fl_set_error(ctx->sd);
