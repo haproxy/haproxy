@@ -1,0 +1,125 @@
+varnishtest "case-insensitive exact and prefix string matches"
+feature ignore_unknown_macro
+
+#REGTEST_TYPE=default
+
+haproxy h1 -conf {
+  global
+    .if feature(THREAD)
+        thread-groups 1
+    .endif
+
+  defaults
+    mode http
+    timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+    timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+    timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+  frontend fe
+    bind "fd@${fe}"
+    acl host_i hdr(host) -u 10 -i -m str www.Example.COM Other.example.org
+    acl path_i path -u 11 -i -m beg /Api/V1 /static
+    acl ua_mix hdr(user-agent) -f ${testdir}/acl_icase_tree.acl -i -f ${testdir}/acl_icase_tree.acl test
+    http-request return status 201 if host_i
+    http-request return status 202 if path_i
+    http-request return status 203 if ua_mix
+    http-request return status 200
+} -start
+
+client c1 -connect ${h1_fe_sock} {
+    txreq -hdr "Host: www.example.com"
+    rxresp
+    expect resp.status == 201
+
+    txreq -hdr "Host: WWW.EXAMPLE.COM"
+    rxresp
+    expect resp.status == 201
+
+    txreq -hdr "Host: OTHER.Example.Org"
+    rxresp
+    expect resp.status == 201
+
+    txreq -hdr "Host: www.example.co"
+    rxresp
+    expect resp.status == 200
+
+    txreq -hdr "Host: www.example.comx"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/api/v1/users" -hdr "Host: a"
+    rxresp
+    expect resp.status == 202
+
+    txreq -url "/STATIC" -hdr "Host: a"
+    rxresp
+    expect resp.status == 202
+
+    txreq -url "/API/V" -hdr "Host: a"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/stati" -hdr "Host: a"
+    rxresp
+    expect resp.status == 200
+
+    txreq -hdr "Host: a" -hdr "User-Agent: Foo"
+    rxresp
+    expect resp.status == 203
+
+    txreq -hdr "Host: a" -hdr "User-Agent: FOO"
+    rxresp
+    expect resp.status == 203
+
+    txreq -hdr "Host: a" -hdr "User-Agent: TEST"
+    rxresp
+    expect resp.status == 203
+
+    txreq -hdr "Host: a" -hdr "User-Agent: Fo"
+    rxresp
+    expect resp.status == 200
+} -run
+
+haproxy h1 -cli {
+    send "add acl #10 New.Example.NET"
+    expect ~ "^$"
+
+    send "add acl #11 /Admin"
+    expect ~ "^$"
+}
+
+client c2 -connect ${h1_fe_sock} {
+    txreq -hdr "Host: NEW.example.net"
+    rxresp
+    expect resp.status == 201
+
+    txreq -url "/ADMIN/x" -hdr "Host: a"
+    rxresp
+    expect resp.status == 202
+} -run
+
+haproxy h1 -cli {
+    send "del acl #10 New.Example.NET"
+    expect ~ "^$"
+
+    send "del acl #11 /Admin"
+    expect ~ "^$"
+}
+
+client c3 -connect ${h1_fe_sock} {
+    txreq -hdr "Host: new.example.net"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/admin/x" -hdr "Host: a"
+    rxresp
+    expect resp.status == 200
+} -run
+
+haproxy h1 -cli {
+    send "get acl #10 WWW.EXAMPLE.COM"
+    expect ~ "type=str, case=insensitive, match=yes, idx=tree, pattern=\"www.Example.COM\""
+
+    send "get acl #11 /API/V1/x"
+    expect ~ "type=beg, case=insensitive, match=yes, idx=tree, pattern=\"/Api/V1\""
+}

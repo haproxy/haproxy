@@ -487,6 +487,25 @@ static inline int pat_match_ensure_str(struct sample *smp)
 	return 1;
 }
 
+/* Turns <smp> to a lower case string, making a copy of it if needed.
+ * Returns 0 on failure to allocate a chunk, non-zero otherwise.
+ * The caller must ensure that the sample is of type SMP_T_STR.
+ */
+static inline int pat_match_lower_str(struct sample *smp)
+{
+	const char *src;
+
+	src = smp->data.u.str.area;
+
+	/* single-copy lower conv, most often in place */
+	if (!smp_prepare_out(smp))
+		return 0;
+
+	memlower(smp->data.u.str.area, src, smp->data.u.str.data);
+	smp->data.u.str.area[smp->data.u.str.data] = 0;
+	return 1;
+}
+
 /* NB: For two strings to be identical, it is required that their length match */
 struct pattern *pat_match_str(struct sample *smp, struct pattern_expr *expr, int fill)
 {
@@ -503,9 +522,14 @@ struct pattern *pat_match_str(struct sample *smp, struct pattern_expr *expr, int
 
 	/* Lookup a string in the expression's pattern tree. */
 	if (!eb_is_empty(&expr->pattern_tree)) {
-		if (!pat_match_ensure_str(smp))
-			return NULL;
-
+		if (expr->mflags & PAT_MF_IGNORE_CASE) {
+			if (!pat_match_lower_str(smp))
+				return NULL;
+		}
+		else {
+			if (!pat_match_ensure_str(smp))
+				return NULL;
+		}
 		node = ebst_lookup_len(&expr->pattern_tree, smp->data.u.str.area, smp->data.u.str.data);
 
 		while (node) {
@@ -691,11 +715,16 @@ struct pattern *pat_match_beg(struct sample *smp, struct pattern_expr *expr, int
 
 	/* Lookup a string in the expression's pattern tree. */
 	if (!eb_is_empty(&expr->pattern_tree)) {
-		if (!pat_match_ensure_str(smp))
-			return NULL;
-
+		if (expr->mflags & PAT_MF_IGNORE_CASE) {
+			if (!pat_match_lower_str(smp))
+				return NULL;
+		}
+		else {
+			if (!pat_match_ensure_str(smp))
+				return NULL;
+		}
 		node = ebmb_lookup_longest(&expr->pattern_tree,
-					   smp->data.u.str.area);
+		                           smp->data.u.str.area);
 
 		while (node) {
 			elt = ebmb_entry(node, struct pattern_tree, node);
@@ -1422,10 +1451,10 @@ int pat_idx_tree_str(struct pattern_expr *expr, struct pattern *pat, char **err)
 	/* the len was already filled by pat_parse_str() */
 	len = pat->len;
 
-	/* If the flag PAT_F_IGNORE_CASE is set, or if the string is longer
-	 * than what ebtrees may index (32767 bits) we cannot use trees.
+	/* If the string is longer than what ebtrees may index (32767 bits) we
+	 * cannot use trees.
 	 */
-	if (expr->mflags & PAT_MF_IGNORE_CASE || len >= 4095)
+	if (len >= 4095)
 		return pat_idx_list_str(expr, pat, err);
 
 	/* node memory allocation */
@@ -1440,7 +1469,10 @@ int pat_idx_tree_str(struct pattern_expr *expr, struct pattern *pat, char **err)
 	node->ref = pat->ref;
 
 	/* copy the string */
-	memcpy(node->node.key, pat->ptr.str, len + 1);
+	if (expr->mflags & PAT_MF_IGNORE_CASE)
+		memlower(node->node.key, pat->ptr.str, len + 1);
+	else
+		memcpy(node->node.key, pat->ptr.str, len + 1);
 
 	/* index the new node */
 	ebst_insert(&expr->pattern_tree, &node->node);
@@ -1467,10 +1499,6 @@ int pat_idx_tree_pfx(struct pattern_expr *expr, struct pattern *pat, char **err)
 		return 0;
 	}
 
-	/* If the flag PAT_F_IGNORE_CASE is set, we cannot use trees */
-	if (expr->mflags & PAT_MF_IGNORE_CASE)
-		return pat_idx_list_str(expr, pat, err);
-
 	/* Process the key len */
 	len = pat->len;
 
@@ -1492,7 +1520,11 @@ int pat_idx_tree_pfx(struct pattern_expr *expr, struct pattern *pat, char **err)
 	node->ref = pat->ref;
 
 	/* copy the string and the trailing zero */
-	memcpy(node->node.key, pat->ptr.str, len + 1);
+	if (expr->mflags & PAT_MF_IGNORE_CASE)
+		memlower(node->node.key, pat->ptr.str, len + 1);
+	else
+		memcpy(node->node.key, pat->ptr.str, len + 1);
+
 	node->node.node.pfx = len * 8;
 
 	/* index the new node */
