@@ -5635,7 +5635,8 @@ static int h1_fastfwd(struct stconn *sc, unsigned int count, unsigned int flags)
 		}
 	}
 
-	if (conn_xprt_read0_pending(h1c->conn)) {
+	/* Buffered input must be forwarded before judging the message at EOF. */
+	if (!b_data(&h1c->ibuf) && conn_xprt_read0_pending(h1c->conn)) {
 		se_fl_set(h1s->sd, SE_FL_EOS);
 		TRACE_STATE("report EOS to SE", H1_EV_STRM_RECV, h1c->conn, h1s);
 		if (h1m->state >= H1_MSG_DONE || !(h1m->flags & H1_MF_XFER_LEN)) {
