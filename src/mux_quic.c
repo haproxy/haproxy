@@ -1516,8 +1516,16 @@ static int qcc_decode_qcs(struct qcc *qcc, struct qcs *qcs)
 	if (!(qcs->flags & QC_SF_READ_ABORTED)) {
 		ret = qcc->app_ops->rcv_buf(qcs, &b, fin);
 
-		if (qcc->glitches != prev_glitches && !(qcc->flags & QC_CF_IS_BACK))
-			session_add_glitch_ctr(qcc->conn->owner, qcc->glitches - prev_glitches);
+		if (qcc->glitches != prev_glitches) {
+			if (!(qcc->flags & QC_CF_IS_BACK))
+				session_add_glitch_ctr(qcc->conn->owner, qcc->glitches - prev_glitches);
+
+			if (qcc->flags & QC_CF_GLITCH) {
+				TRACE_ERROR("glitch level counter hit", QMUX_EV_QCS_RECV, qcc->conn, qcs);
+				ret = -1;
+				goto err;
+			}
+		}
 
 		if (ret < 0) {
 			TRACE_ERROR("decoding error", QMUX_EV_QCS_RECV, qcc->conn, qcs);
