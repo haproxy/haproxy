@@ -2706,6 +2706,15 @@ static inline char *_lf_text_len(char *dst, const char *src,
 				return NULL;
 			len = ret - dst;
 		}
+		else if (ctx->options & LOG_OPT_BIN) {
+			/* binary-safe copy: a string may embed NULL bytes (e.g.
+			 * fc_pp_tlv), they must be preserved like for binary
+			 * samples.
+			 */
+			if (len >= size)
+				len = size ? size - 1 : 0;
+			memcpy(dst, src, len);
+		}
 		else {
 			if (++len > size)
 				len = size;
@@ -2791,16 +2800,24 @@ static char *lf_rawtext_len(char *dst, const char *src, size_t len, size_t size,
 	return _lf_text_len(dst, src, len, size, ctx);
 }
 
-/* lf_text_len() helper when <src> is null-byte terminated */
+/* lf_text_len() helper when <src> is null-byte terminated. With the "bin"
+ * option, the length is trusted by _lf_text_len(), so the real one is passed.
+ */
 static inline char *lf_text(char *dst, const char *src, size_t size, struct lf_buildctx *ctx)
 {
-	return lf_text_len(dst, src, size, size, ctx);
+	size_t len = (src && (ctx->options & LOG_OPT_BIN)) ? strnlen(src, size) : size;
+
+	return lf_text_len(dst, src, len, size, ctx);
 }
 
-/* lf_rawtext_len() helper when <src> is null-byte terminated */
+/* lf_rawtext_len() helper when <src> is null-byte terminated. With the "bin"
+ * option, the length is trusted by _lf_text_len(), so the real one is passed.
+ */
 static inline char *lf_rawtext(char *dst, const char *src, size_t size, struct lf_buildctx *ctx)
 {
-	return lf_rawtext_len(dst, src, size, size, ctx);
+	size_t len = (src && (ctx->options & LOG_OPT_BIN)) ? strnlen(src, size) : size;
+
+	return lf_rawtext_len(dst, src, len, size, ctx);
 }
 
 /*

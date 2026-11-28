@@ -20876,6 +20876,13 @@ set-proxy-v2-tlv-fmt(<id>) <fmt>
   In this case, we fetch the TLV with the type 0x20 as a string and set as the value
   of a newly created TLV that also has the type 0x20.
 
+  Note that <fmt> is a log-format string: by default, a value is emitted as text
+  and stops at the first NULL byte. To forward a binary TLV value which may
+  contain NULL bytes, enable the "bin" option globally for the format:
+
+  server srv1 192.168.1.1:80 send-proxy-v2 \
+      set-proxy-v2-tlv-fmt(0xE1) "%{+bin}o%[fc_pp_tlv(0xE1)]"
+
 proxy-v2-options <option>[,<option>]*
   May be used in the following contexts: tcp, http
 
@@ -31126,8 +31133,10 @@ Supported item flags are (may be enabled/disabled from item's arguments):
        (intended purpose is for the RFC5424 structured-data log formats)
   * bin: try to preserve binary data, this can be useful with sample
          expressions that output binary data in order to preserve the original
-         data. Be careful however, because it can obviously generate non-
-         printable chars, including NULL-byte, which most syslog endpoints
+         data. Except with "cbor", strings are then emitted with their full
+         length, including the NULL bytes they may contain (e.g.
+         "fc_pp_tlv"). Be careful however, because it can obviously generate
+         non-printable chars, including NULL-byte, which most syslog endpoints
          don't expect. Thus it is mainly intended for use with set-var-fmt,
          rings and binary-capable log endpoints.
          This option can only be set globally (with %o), it will be ignored
