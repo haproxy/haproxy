@@ -1048,7 +1048,7 @@ enum acl_test_res acl_exec_cond(struct acl_cond *cond, struct proxy *px, struct 
 	struct acl_term *term;
 	struct acl_expr *expr;
 	struct acl *acl;
-	struct sample smp;
+	struct sample smp ALIGNED(64);
 	enum acl_test_res acl_res, suite_res, cond_res;
 
 	/* ACLs are iterated over all values, so let's always set the flag to
