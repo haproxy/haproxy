@@ -1472,7 +1472,7 @@ int pat_idx_tree_pfx(struct pattern_expr *expr, struct pattern *pat, char **err)
 		return pat_idx_list_str(expr, pat, err);
 
 	/* Process the key len */
-	len = strlen(pat->ptr.str);
+	len = pat->len;
 
 	/* node memory allocation */
 	node = calloc(1, sizeof(*node) + len + 1);
