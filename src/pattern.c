@@ -506,7 +506,7 @@ struct pattern *pat_match_str(struct sample *smp, struct pattern_expr *expr, int
 		if (!pat_match_ensure_str(smp))
 			return NULL;
 
-		node = ebst_lookup(&expr->pattern_tree, smp->data.u.str.area);
+		node = ebst_lookup_len(&expr->pattern_tree, smp->data.u.str.area, smp->data.u.str.data);
 
 		while (node) {
 			elt = ebmb_entry(node, struct pattern_tree, node);
