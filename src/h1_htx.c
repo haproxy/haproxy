@@ -1037,7 +1037,7 @@ int h1_parse_msg_tlrs(struct h1m *h1m, struct htx *dsthtx,
 
 	tlr_h1m.state = H1_MSG_TRAILERS;
 	tlr_h1m.flags = (H1_MF_NO_PHDR|H1_MF_HDRS_ONLY);
-	tlr_h1m.err_pos = h1m->err_pos;
+	tlr_h1m.err_pos = (h1m->err_pos >= -1) ? -1 : -2; /* keep caller's leniency; see h1_headers_to_hdr_list() */
 	/* The buffer was realigned above, so <b_stop()> safely points to the
 	 * byte following the end of the data. Note that b_tail() must not be
 	 * used instead: it wraps to the buffer's origin when the data end
@@ -1077,7 +1077,7 @@ int h1_parse_msg_tlrs(struct h1m *h1m, struct htx *dsthtx,
 	return -2;
   error:
 	h1m->err_state = h1m->state;
-	h1m->err_pos = h1m->next;
+	h1m->err_pos = (tlr_h1m.err_pos >= 0) ? ofs + tlr_h1m.err_pos : h1m->next;
 	dsthtx->flags |= HTX_FL_PARSING_ERROR;
 	return -1;
 }
