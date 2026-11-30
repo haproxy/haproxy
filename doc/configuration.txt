@@ -32897,9 +32897,9 @@ acl <aclname> <criterion> [flags] [operator] <value> ...
   Pre-defined ACLs are available.
 
 docroot <path>
-   Define the document root on the remote host. <path> will be used to build
-   the default value of FastCGI parameters SCRIPT_FILENAME and
-   PATH_TRANSLATED. It is a mandatory setting.
+  Define the document root on the remote host. <path> will be used to build
+  the default value of FastCGI parameters SCRIPT_FILENAME and
+  PATH_TRANSLATED. It is a mandatory setting.
 
 index <script-name>
   Define the script name that will be appended after an URI that ends with a
