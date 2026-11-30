@@ -1468,6 +1468,14 @@ int qc_treat_rx_pkts(struct quic_conn *qc)
 				else {
 					struct quic_arng ar = { .first = pkt->pn, .last = pkt->pn };
 
+					if (pkt->type == QUIC_PACKET_TYPE_INITIAL && qc_is_back(qc) &&
+					    !(qc->flags & QUIC_FL_CONN_SCID_RECEIVED)) {
+						/* Adopt the peer CID only after accepting its Initial. */
+						memcpy(qc->dcid.data, pkt->scid.data, pkt->scid.len);
+						qc->dcid.len = pkt->scid.len;
+						qc->flags |= QUIC_FL_CONN_SCID_RECEIVED;
+					}
+
 					/* RFC 9000 8.1. Address Validation during Connection Establishment
 					 *
 					 * Connection establishment implicitly provides address validation for
@@ -2271,12 +2279,6 @@ static int quic_rx_pkt_parse(struct quic_conn *qc, struct quic_rx_packet *pkt,
 				 * ack-eliciting Initial packets to at least the smallest allowed maximum
 				 * datagram size of 1200 bytes.
 				 */
-				if (!(qc->flags & QUIC_FL_CONN_SCID_RECEIVED)) {
-					qc->flags |= QUIC_FL_CONN_SCID_RECEIVED;
-					memcpy(qc->dcid.data, pkt->scid.data, pkt->scid.len);
-					qc->dcid.len = pkt->scid.len;
-				}
-
 				if (qc_is_back(qc)) {
 					if (qc->flags & QUIC_FL_CONN_CLOSING) {
 						TRACE_PROTO("Packet dropped",
