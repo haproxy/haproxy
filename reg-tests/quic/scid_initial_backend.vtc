@@ -1,0 +1,76 @@
+varnishtest "QUIC backend: adopt the SCID of the first valid Initial only"
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+#REGTEST_TYPE=bug
+#REGTEST_EXTRA=qclient
+
+feature ignore_unknown_macro
+feature cmd "python3 --version"
+feature cmd "python3 -c 'import cryptography'"
+
+# QUIC backend connections are not supported with USE_QUIC_OPENSSL_COMPAT.
+feature cmd "$HAPROXY_PROGRAM -cc 'feature(QUIC) && !feature(QUIC_OPENSSL_COMPAT) && !feature(OPENSSL_WOLFSSL)'"
+
+# RFC 9000 7.2: a client uses the Source Connection ID of the first valid
+# Initial packet from the server as the Destination Connection ID of the
+# packets it sends afterwards. Header protection removal and decryption
+# happen after the packet header has been parsed, so a packet that fails
+# either of them must not have its Source Connection ID adopted.
+# RFC 9000 11.1: a discarded Initial packet must not leave the effects of
+# its processing behind.
+#
+# The fake backend answers haproxy's Initial with a packet whose Source
+# Connection ID (A) must be ignored -- it is header-protected correctly but
+# its AEAD tag is corrupted -- then with a valid Initial whose Source
+# Connection ID is B. The ACK haproxy sends back must carry B: it used to
+# carry A, which the server cannot route, and which also makes the
+# initial_source_connection_id transport parameter check fail later on.
+
+# Reserve the UDP port used by the fake QUIC backend.
+server s_backend {} -start
+server s_backend -break
+
+process p1 "python3 ${testdir}/scid_initial_backend.py --port ${s_backend_port}" -start
+process p1 -expect-text 0 0 "READY"
+
+haproxy h1 -conf {
+    global
+        expose-experimental-directives
+
+    defaults
+        mode http
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe
+        bind "fd@${fe}"
+        default_backend be
+
+    backend be
+        retries 0
+        server qsrv quic4@127.0.0.1:${s_backend_port} ssl verify none alpn h3
+} -start
+
+# The handshake cannot complete: the fake backend never sends a ServerHello.
+# The request is expected to fail, only the packets exchanged before that
+# matter.
+client c1 -connect ${h1_fe_sock} {
+    txreq
+    rxresp
+    expect resp.status == 503
+} -run
+
+process p1 -expect-text 0 0 "RESULT"
+
+# Surface the driver's own message when it did not succeed, instead of
+# leaving only a bare exit status behind.
+shell {
+    if ! grep -q "RESULT OK" "${p1_out}"; then
+        echo "--- p1 stdout ---"; cat "${p1_out}"
+        echo "--- p1 stderr ---"; cat "${p1_err}"
+        exit 1
+    fi
+}
+
+process p1 -wait
