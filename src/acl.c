@@ -1083,7 +1083,8 @@ enum acl_test_res acl_exec_cond(struct acl_cond *cond, struct proxy *px, struct 
 			acl_res = ACL_TEST_FAIL;
 			list_for_each_entry(expr, &acl->expr, list) {
 				/* we need to reset context and flags */
-				memset(&smp, 0, sizeof(smp));
+				memset(&smp.ctx, 0, sizeof(smp.ctx));
+				smp.flags = smp.opt = 0;
 			fetch_next:
 				if (!sample_process(px, sess, strm, opt, expr->smp, &smp)) {
 					/* maybe we could not fetch because of missing data */
