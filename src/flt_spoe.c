@@ -1378,8 +1378,10 @@ static int spoe_check(struct proxy *px, struct flt_conf *fconf)
 		return 1;
 	}
 	if (target->mode == PR_MODE_TCP) {
-		/* Convert legacy SPOP backend by added the right mode */
+		/* Convert legacy SPOP backend by setting the right mode and features */
 		target->mode = PR_MODE_SPOP;
+		target->options &= ~PR_O_REUSE_MASK;
+		target->options |= PR_O_REUSE_ALWS;
 	}
 	if (target->mode != PR_MODE_SPOP) {
 		ha_alert("Proxy %s : backend '%s' used by SPOE agent '%s' declared"
