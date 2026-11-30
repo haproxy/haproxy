@@ -147,6 +147,16 @@ static int decomp_stream_blk_drain(struct stream *s, struct filter *f, struct ch
 	if (blk) {
 		struct htx_blk *new_blk;
 
+		/* If the block is fully consumed and there is nothing to write
+		 * in its place, it must be removed.
+		 */
+		if (!drainable && htx_get_blksz(*blk) == consumed) {
+			if ((*blk)->flags & HTX_BLK_FL_EOM)
+				st->flags |= DECOMP_STATE_EOM_SEEN;
+			*blk = htx_remove_blk(htx, *blk);
+			goto update;
+		}
+
 		new_blk = htx_replace_blk_value(htx, *blk, ist2(offset, consumed), ist2(st->decomp_ctx->drain, drainable));
 		if (!new_blk) {
 			/* The expansion failed. The space was checked above so this
@@ -176,6 +186,7 @@ static int decomp_stream_blk_drain(struct stream *s, struct filter *f, struct ch
 			return 0;
 	}
 
+  update:
 	flt_update_offsets(f, chn, drainable - consumed);
 	st->decomp_ctx->drain += drainable;
 	st->decomp_ctx->drain_len -= drainable;
