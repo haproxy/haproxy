@@ -397,12 +397,18 @@ static inline enum htx_blk_type htx_get_first_type(const struct htx *htx)
 /* Changes the size of the value. It is the caller responsibility to change the
  * value itself, make sure there is enough space and update allocated
  * value. This function updates the HTX message accordingly.
+ *
+ * It must never be used to empty a block. Only headers/trailers can have a
+ * value of size 0. Otherwise, Such block must be removed with htx_remove_blk()
+ * instead.
  */
 static inline void htx_change_blk_value_len(struct htx *htx, struct htx_blk *blk, uint32_t newlen)
 {
 	enum htx_blk_type type = htx_get_blk_type(blk);
 	uint32_t oldlen, sz;
 	int32_t delta;
+
+	BUG_ON(!newlen && (type != HTX_BLK_HDR && type != HTX_BLK_TLR));
 
 	sz = htx_get_blksz(blk);
 	switch (type) {
@@ -433,10 +439,16 @@ static inline void htx_change_blk_value_len(struct htx *htx, struct htx_blk *blk
  * value itself, make sure there is enough space and update allocated
  * value. Unlike the function htx_change_blk_value_len(), this one does not
  * update the HTX message. So it should be used with caution.
+ *
+ * It must never be used to empty a block. Only headers/trailers can have a
+ * value of size 0. Otherwise, Such block must be removed with htx_remove_blk()
+ * instead.
  */
 static inline void htx_set_blk_value_len(struct htx_blk *blk, uint32_t vlen)
 {
 	enum htx_blk_type type = htx_get_blk_type(blk);
+
+	BUG_ON(!vlen && (type != HTX_BLK_HDR && type != HTX_BLK_TLR));
 
 	switch (type) {
 		case HTX_BLK_HDR:
@@ -710,10 +722,14 @@ static inline struct htx_blk *htx_add_all_trailers(struct htx *htx, const struct
  * updated. This is used to mark that part of some data were transferred
  * from a DATA block without removing this DATA block. No sanity check is
  * performed, the caller is responsible for doing this exclusively on DATA
- * blocks, and never removing more than the block's size.
+ * blocks, and never removing more than the block's size. <n> must also never
+ * be equal to the block's size, a fully consumed block must be removed with
+ * htx_remove_blk() instead.
  */
 static inline void htx_cut_data_blk(struct htx *htx, struct htx_blk *blk, uint32_t n)
 {
+	BUG_ON(n >= htx_get_blksz(blk));
+
 	if (blk->addr == htx->end_addr)
 		htx->end_addr += n;
 	blk->addr += n;

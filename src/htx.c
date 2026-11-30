@@ -157,6 +157,11 @@ static void htx_defrag_blks(struct htx *htx)
  * block is returned and the HTX message is updated. Space for this new block is
  * reserved in the HTX message. But it is the caller responsibility to set right
  * info in the block to reflect the stored data.
+ *
+ * <blksz> must never be 0: a block of any type must never be empty. Special
+ * blocks (EOH, EOT, NOOP) are created with a size of 1 for this reason. The
+ * single entry point for block creation, __htx_add_blk(), enforces this
+ * invariant.
  */
 static struct htx_blk *htx_reserve_nxblk(struct htx *htx, uint32_t blksz)
 {
@@ -360,12 +365,16 @@ static int htx_prepare_blk_expansion(struct htx *htx, struct htx_blk *blk, int32
  * ended. It must only be used by the HTX API itself, to temporarily add a block
  * after the one carrying the EOM flag, before moving it at the right place. Any
  * other caller must use htx_add_blk() instead.
+ *
+ * A block of any type must never be empty: <blksz> must never be 0.
  */
 struct htx_blk *__htx_add_blk(struct htx *htx, enum htx_blk_type type, uint32_t blksz)
 {
 	struct htx_blk *blk;
 
 	BUG_ON(blksz >= 256 << 20);
+	if (unlikely(!blksz))
+		return NULL;
 	if (unlikely(type < HTX_BLK_EOH && htx_hdrs_too_big(htx, blksz)))
 		return NULL;
 	blk = htx_reserve_nxblk(htx, blksz);
@@ -593,6 +602,9 @@ struct htx_ret htx_drain(struct htx *htx, uint32_t count)
  * ended. It must only be used by the HTX API itself, to temporarily add a block
  * after the one carrying the EOM flag, before moving it at the right place. Any
  * other caller must use htx_add_data_type_atonce() instead.
+ *
+ * Nothing is added when <data> is empty: an empty DATA or RAW_DATA block must
+ * never be created (see __htx_add_blk()). NULL is returned in this case.
  */
 struct htx_blk *__htx_add_data_type_atonce(struct htx *htx, struct ist data, enum htx_blk_type type)
 {
@@ -602,6 +614,9 @@ struct htx_blk *__htx_add_data_type_atonce(struct htx *htx, struct ist data, enu
 	uint32_t flags = 0;
 
 	BUG_ON(!htx_is_data_type(type));
+
+	if (!data.len)
+		return NULL;
 
 	if (htx->head == -1)
 		goto add_new_block;
@@ -709,6 +724,11 @@ struct htx_blk *htx_add_data_atonce(struct htx *htx, struct ist data)
  * larger than the old one. This function works for any kind of block with
  * attached data. It returns the new block on success, otherwise it returns
  * NULL.
+ *
+ * A block of any type must never be emptied: NULL is returned if the
+ * replacement removes all the data of the block. The caller must remove the
+ * block with htx_remove_blk(), taking care of the EOM flag, if the removed
+ * block was carrying it.
  */
 struct htx_blk *htx_replace_blk_value(struct htx *htx, struct htx_blk *blk,
 				      const struct ist old, const struct ist new)
@@ -722,6 +742,9 @@ struct htx_blk *htx_replace_blk_value(struct htx *htx, struct htx_blk *blk,
 	n  = htx_get_blk_name(htx, blk);
 	v  = htx_get_blk_value(htx, blk);
 	delta = new.len - old.len;
+
+	if (unlikely((int32_t)htx_get_blksz(blk) + delta == 0))
+		return NULL;
 
 	/* The value length of a header or a trailer is encoded on 20 bits. It
 	 * must not overflow on the other fields of the block descriptor.
