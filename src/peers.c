@@ -1159,8 +1159,8 @@ void __peer_session_deinit(struct peer *peer)
 		st->remote_data = 0;
 	}
 
-        /* reset teaching flags to 0 */
-        peer->flags &= ~PEER_TEACH_FLAGS;
+	/* reset teaching and alive flags */
+        peer->flags &= ~(PEER_TEACH_FLAGS|PEER_F_ALIVE);
 
 	/* Mark the peer as stopping and wait for the sync task */
 	peer->flags |= PEER_F_WAIT_SYNCTASK_ACK;
@@ -1234,7 +1234,6 @@ static void peer_session_release(struct appctx *appctx)
 		HA_SPIN_LOCK(PEER_LOCK, &peer->lock);
 		if (peer->appctx == appctx)
 			__peer_session_deinit(peer);
-		peer->flags &= ~PEER_F_ALIVE;
 		HA_SPIN_UNLOCK(PEER_LOCK, &peer->lock);
 		TRACE_STATE("peer session released", PEERS_EV_SESS_END, appctx, peer);
 	}
