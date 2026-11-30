@@ -242,7 +242,7 @@ int stats_putchk(struct appctx *appctx, struct buffer *buf, struct htx *htx)
 			applet_fl_set(appctx, APPCTX_FL_OUTBLK_FULL);
 			return 0;
 		}
-		if (!htx_add_data_atonce(htx, ist2(b_orig(chk), b_data(chk)))) {
+		if (b_data(chk) && !htx_add_data_atonce(htx, ist2(b_orig(chk), b_data(chk)))) {
 			applet_fl_set(appctx, APPCTX_FL_OUTBLK_FULL);
 			return 0;
 		}
