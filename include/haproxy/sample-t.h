@@ -248,6 +248,7 @@ union smp_ctx {
  */
 struct sample {
 	unsigned int flags;       /* SMP_F_* */
+	unsigned int opt; /* fetch options (SMP_OPT_*) */
 	struct sample_data data;
 	union smp_ctx ctx;
 
@@ -259,7 +260,6 @@ struct sample {
 	struct proxy *px;
 	struct session *sess;
 	struct stream *strm; /* WARNING! MAY BE NULL! (eg: tcp-request connection) */
-	unsigned int opt; /* fetch options (SMP_OPT_*) */
 };
 
 /* Descriptor for a sample conversion */
