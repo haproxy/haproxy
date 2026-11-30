@@ -288,7 +288,7 @@ static void da_haproxy_checkinst(void)
 
             if (base[0] != 0 && base[0] != '0') {
             FILE *jsonp;
-            void *cnew, *cold;
+            void *cnew = NULL, *cold;
             da_status_t status;
             size_t atlassz;
             char atlasp[ATLASTOKSZ] = {0};
