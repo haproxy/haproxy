@@ -28016,11 +28016,20 @@ ssl_c_ca_err : integer
   verification process. Please refer to your SSL library's documentation to
   find the exhaustive list of error codes.
 
+  Not usable on resumed sessions (TLS ticket or session ID): the verification
+  only runs during a full handshake, so the fetch returns 0 (X509_V_OK) there,
+  even if the original verification reported an error, ignored or not. Use
+  "ssl_c_verify" instead, which stays correct on resumed sessions.
+
 ssl_c_ca_err_depth : integer
   When the incoming connection was made over an SSL/TLS transport layer,
   returns the depth in the CA chain of the first error detected during the
   verification of the client certificate. If no error is encountered, 0 is
   returned.
+
+  Not usable on resumed sessions (TLS ticket or session ID): the verification
+  only runs during a full handshake, so the fetch returns 0 there. Use
+  "ssl_c_verify" instead, which stays correct on resumed sessions.
 
 ssl_c_chain_der : binary
   Returns the DER formatted chain certificate presented by the client when the
@@ -28040,6 +28049,11 @@ ssl_c_err : integer
   0 if no error was encountered during this verification process. Please refer
   to your SSL library's documentation to find the exhaustive list of error
   codes.
+
+  Not usable on resumed sessions (TLS ticket or session ID): the verification
+  only runs during a full handshake, so the fetch returns 0 (X509_V_OK) there,
+  even if the original verification reported an error, ignored or not. Use
+  "ssl_c_verify" instead, which stays correct on resumed sessions.
 
 ssl_c_i_dn([<entry>[,<occ>[,<format>]]]) : string
   When the incoming connection was made over an SSL/TLS transport layer,
