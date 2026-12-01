@@ -1898,6 +1898,7 @@ The following keywords are supported in the "global" section :
    - ssl-security-level
    - ssl-server-verify
    - ssl-skip-self-issued-ca
+   - ssl-workaround-bogus-keylogfile
    - stats
    - stats-file
    - strict-limits
@@ -3993,6 +3994,31 @@ ssl-skip-self-issued-ca
   certificates. It's useless for BoringSSL, .issuer is ignored because ocsp
   bits does not need it. Requires at least OpenSSL 1.0.2.
 
+ssl-workaround-bogus-keylogfile { on | off }
+  Use of this directive is strongly discouraged. OpenSSL's native key logging
+  writes TLS secrets directly to the filesystem on every SSL handshake,
+  outside of HAProxy logging, which degrades performance. In master-worker
+  mode, it also leaks file descriptors on each reload. Prefer
+  "tune.ssl.keylog on" and the ssl_xx_*_secret sample fetches to log TLS secrets
+  through HAProxy's regular logging facilities instead.
+
+  When set to "on", this directive leaves the SSLKEYLOGFILE environment
+  variable unchanged. The default is "off": HAProxy unsets it at startup,
+  before loading certificates and creating SSL contexts.
+
+  OpenSSL introduced support for SSLKEYLOGFILE in version 3.5. This feature is
+  available only when OpenSSL is built with the "enable-sslkeylog" configuration
+  option. When the variable is set to a non-empty path, OpenSSL writes TLS
+  connection secrets to that file for use by traffic analysis tools. Other
+  SSL libraries may support this variable as well.
+
+  This directive is only meant for debugging setups which rely on the SSL
+  library behavior and accept the above drawbacks. It is experimental and
+  requires "expose-experimental-directives" to appear before it, otherwise
+  the configuration file is rejected.
+
+  See also: tune.ssl.keylog
+
 stats calculate-max-counters [on|off]
   Activates or deactivates the calculation of stats max counters. If you
   don't need them, deactivating them may increase performances a bit.
@@ -6023,9 +6049,11 @@ tune.ssl.keylog { on | off }
   care as it will consume more memory per SSL session and could decrease
   performances. This is disabled by default.
 
-  The SSLKEYLOGFILE environment variable is not supported by HAProxy. It
-  causes filesystem access and degrades performance. In master-worker mode,
-  it also leaks file descriptors on each reload. Use "tune.ssl.keylog on"
+  The SSLKEYLOGFILE environment variable is not supported by HAProxy: it
+  causes filesystem access on every SSL handshake and degrades performance,
+  and in master-worker mode it leaks file descriptors on each reload. HAProxy
+  removes it from its environment at startup; see
+  "ssl-workaround-bogus-keylogfile" for the details. Use "tune.ssl.keylog on"
   and the sample fetches below instead.
 
   These sample fetches should be used to generate the SSLKEYLOGFILE that is

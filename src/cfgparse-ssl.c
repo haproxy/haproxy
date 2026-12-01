@@ -522,6 +522,27 @@ static int ssl_parse_global_keylog(char **args, int section_type, struct proxy *
 }
 #endif
 
+/* parse "ssl-workaround-bogus-keylogfile" */
+static int ssl_parse_global_bogus_keylogfile(char **args, int section_type,
+                                             struct proxy *curpx,
+                                             const struct proxy *defpx,
+                                             const char *file, int line,
+                                             char **err)
+{
+	if (too_many_args(1, args, err, NULL))
+		return -1;
+
+	if (strcmp(args[1], "on") == 0)
+		global_ssl.bogus_keylogfile = 1;
+	else if (strcmp(args[1], "off") == 0)
+		global_ssl.bogus_keylogfile = 0;
+	else {
+		memprintf(err, "'%s' expects either 'on' or 'off' but got '%s'.", args[0], args[1]);
+		return -1;
+	}
+	return 0;
+}
+
 /*
  *  parse "tune.ssl.keyupdate-rate-limit" : max received TLS1.3 KeyUpdate
  * messages per second and per connection. 0 disables the limit.
@@ -2732,23 +2753,6 @@ end:
 REGISTER_CONFIG_POST_SECTION("listen",   post_section_frontend_crt_init);
 REGISTER_CONFIG_POST_SECTION("frontend", post_section_frontend_crt_init);
 
-static int cfgparse_ssl_pre_check(void)
-{
-	const char *keylogfile = getenv("SSLKEYLOGFILE");
-
-	if (master || !keylogfile || !*keylogfile)
-		return ERR_NONE;
-
-	ha_warning("The SSLKEYLOGFILE environment variable is not supported by HAProxy. "
-	           "It causes filesystem access and degrades performance. Use 'tune.ssl.keylog on' instead.\n");
-	if (global.mode & MODE_MWORKER)
-		ha_warning("Using SSLKEYLOGFILE in master-worker mode leaks file descriptors on each reload.\n");
-
-	return ERR_WARN;
-}
-
-REGISTER_PRE_CHECK(cfgparse_ssl_pre_check);
-
 static int cfgparse_ssl_post_check(void)
 {
 	int err_code = 0;
@@ -2916,6 +2920,7 @@ static struct srv_kw_list srv_kws = { "SSL", { }, {
 INITCALL1(STG_REGISTER, srv_register_keywords, &srv_kws);
 
 static struct cfg_kw_list cfg_kws = {ILH, {
+	{ CFG_GLOBAL, "ssl-workaround-bogus-keylogfile", ssl_parse_global_bogus_keylogfile, KWF_EXPERIMENTAL | KWF_DISCOVERY },
 	{ CFG_GLOBAL, "ca-base",  ssl_parse_global_path_base },
 	{ CFG_GLOBAL, "crt-base", ssl_parse_global_path_base },
 	{ CFG_GLOBAL, "key-base", ssl_parse_global_path_base },

@@ -3629,6 +3629,14 @@ int main(int argc, char **argv)
 			exit(EXIT_FAILURE);
 	}
 
+#ifdef USE_OPENSSL
+	/* Global options are known. Disable OpenSSL's native key logging before
+	 * configuration parsing can create SSL contexts, unless explicitly allowed.
+	 */
+	if (!global_ssl.bogus_keylogfile)
+		unsetenv("SSLKEYLOGFILE");
+#endif
+
 	/* From this stage all runtime modes are known. So let's do below some
 	 * preparation steps and then let's apply all discovered modes.
 	 */
@@ -3684,6 +3692,12 @@ int main(int argc, char **argv)
 				ha_alert("Worker failed to restore its env, exiting.\n");
 				exit(EXIT_FAILURE);
 			}
+
+#ifdef USE_OPENSSL
+			/* restore_env() may have brought SSLKEYLOGFILE back. */
+			if (!global_ssl.bogus_keylogfile)
+				unsetenv("SSLKEYLOGFILE");
+#endif
 			setenv("HAPROXY_MWORKER", "1", 1);
 
 			/* restore_env() above has dropped it, put it back so

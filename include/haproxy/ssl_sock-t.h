@@ -325,6 +325,7 @@ struct global_ssl {
 	int ctx_cache; /* max number of entries in the ssl_ctx cache. */
 	int capture_buffer_size; /* Size of the capture buffer. */
 	int keylog; /* activate keylog  */
+	int bogus_keylogfile; /* do not remove SSLKEYLOGFILE from the environment */
 	uint keyupdate_max; /* max received TLS1.3 KeyUpdates per second per connection (0 == unlimited) */
 	int extra_files; /* which files not defined in the configuration file are we looking for */
 	int extra_files_noext; /* whether we remove the extension when looking up a extra file */
