@@ -18373,6 +18373,8 @@ ca-ignore-err [all|<errorID>,...]
   If set to 'all', all errors are ignored. SSL handshake is not aborted if an
   error is ignored.
 
+  A session established with an ignored verification error cannot be resumed.
+
 ca-sign-file <cafile>
   This setting is only available when support for OpenSSL was built in. It
   designates a PEM file containing both the CA certificate and the CA private
@@ -18560,6 +18562,8 @@ crt-ignore-err <errors>
   in new version of OpenSSL.
   If set to 'all', all errors are ignored. SSL handshake is not aborted if an
   error is ignored.
+
+  A session established with an ignored verification error cannot be resumed.
 
 crt-list <file>
   This setting is only available when support for OpenSSL was built in. It
@@ -19425,6 +19429,10 @@ verify [none|optional|required]
   'ca-file' and optional CRLs from 'crl-file'. On verify failure the handshake
   is aborted, regardless of the 'verify' option, unless the error code exactly
   matches one of those listed with 'ca-ignore-err' or 'crt-ignore-err'.
+
+  A session whose client certificate verification failed cannot be resumed,
+  even if the error was ignored with 'ca-ignore-err' or 'crt-ignore-err'.
+  Sessions without verification errors remain resumable.
 
 5.2. Server and default-server options
 ------------------------------------

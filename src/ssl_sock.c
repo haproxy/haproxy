@@ -1922,6 +1922,20 @@ int ssl_sock_bind_verifycbk(int ok, X509_STORE_CTX *x_store)
 		return ok;
 	}
 
+	/* The verification failed: don't let this session be resumed. The
+	 * verify callback doesn't run on a resumed session, so ssl_c_err,
+	 * ssl_c_ca_err and ssl_c_ca_err_depth would read X509_V_OK. The
+	 * "ca-ignore-err" and "crt-ignore-err" keywords don't change this,
+	 * an ignored error also prevents the session from being resumed.
+	 * Not applied to wolfSSL, which ignores the session id context.
+	 */
+	{
+		SSL_SESSION *sess = SSL_get_session(ssl);
+
+		if (sess)
+			SSL_SESSION_set1_id_context(sess, (const unsigned char *)"", 0);
+	}
+
 	/* Keep a reference to the client's certificate in order to be able to
 	 * dump some fetches values in a log even when the verification process
 	 * fails. */
