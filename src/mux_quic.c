@@ -581,9 +581,11 @@ static struct ncbuf *qcs_get_ncbuf(struct qcs *qcs, struct ncbuf *ncbuf)
 static void qcs_alert(struct qcs *qcs)
 {
 	unsigned int state = TASK_WOKEN_MSG;
+	const struct stconn *sc;
 
 	TRACE_POINT(QMUX_EV_STRM_WAKE, qcs->qcc->conn, qcs);
-	if (!qcs_sc(qcs))
+	sc = qcs_sc(qcs);
+	if (!sc)
 		return;
 
 	if (qcs->subs) {
@@ -591,7 +593,7 @@ static void qcs_alert(struct qcs *qcs)
 		qcs->subs = NULL;
 		state |= TASK_WOKEN_IO;
 	}
-	tasklet_wakeup(qcs_sc(qcs)->wait_event.tasklet, state);
+	tasklet_wakeup(sc->wait_event.tasklet, state);
 }
 
 int qcs_subscribe(struct qcs *qcs, int event_type, struct wait_event *es)
