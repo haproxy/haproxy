@@ -117,6 +117,12 @@ struct ssl_bind_conf *crtlist_dup_ssl_conf(struct ssl_bind_conf *src)
 		dst->alpn_len = src->alpn_len;
 	}
 #endif
+
+	dst->verify = src->verify;
+	dst->no_ca_names = src->no_ca_names;
+	dst->early_data = src->early_data;
+	dst->ktls = src->ktls;
+
 	if (src->ca_file) {
 		dst->ca_file = strdup(src->ca_file);
 		if (!dst->ca_file)
