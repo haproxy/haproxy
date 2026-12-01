@@ -448,8 +448,10 @@ static int ha_ssl_read(BIO *h, char *buf, int size)
 		ret = -1;
 	}
 	BIO_clear_retry_flags(h);
-	if (ret == 0 && !(ctx->conn->flags & (CO_FL_ERROR | CO_FL_SOCK_RD_SH))) {
-		BIO_set_retry_read(h);
+	if (ret == 0) {
+		/* never return 0, recent libs take it for an EOF and fail the connection */
+		if (!(ctx->conn->flags & (CO_FL_ERROR | CO_FL_SOCK_RD_SH)))
+			BIO_set_retry_read(h);
 		ret = -1;
 	}
 #ifdef HA_USE_KTLS
@@ -4363,9 +4365,6 @@ ssl_sock_initial_ctx(struct bind_conf *bind_conf)
 #ifdef SSL_OP_NO_RENEGOTIATION
 	options |= SSL_OP_NO_RENEGOTIATION;
 #endif
-#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
-	options |= SSL_OP_IGNORE_UNEXPECTED_EOF;
-#endif
 
 #ifdef SSL_OP_NO_RX_CERTIFICATE_COMPRESSION
 	if (global_ssl.certificate_compression == 0)
@@ -5657,9 +5656,6 @@ static int ssl_sock_prepare_srv_ssl_ctx(const struct server *srv, SSL_CTX *ctx)
 		options |= SSL_OP_NO_RENEGOTIATION;
 	else if (srv->ssl_ctx.renegotiate == SSL_RENEGOTIATE_ON)
 		options &= ~SSL_OP_NO_RENEGOTIATION;
-#endif
-#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
-	options |= SSL_OP_IGNORE_UNEXPECTED_EOF;
 #endif
 
 #ifdef SSL_OP_NO_RX_CERTIFICATE_COMPRESSION
