@@ -2166,7 +2166,7 @@ static inline void release_do_ocsp_request_action(struct act_rule *rule)
 
 /*
  * Parse the 'do-ocsp-request' action.
- *	do-ocsp-request [ status-var <varname> ] [ reason-var <varname> ] [ no-deny | deny ]
+ *	do-ocsp-request [ status-var <varname> ] [ reason-var <varname> ]
  */
 static enum act_parse_ret parse_do_ocsp_request(const char **args, int *orig_arg, struct proxy *px,
                                                 struct act_rule *rule, char **err)
@@ -2202,7 +2202,7 @@ static enum act_parse_ret parse_do_ocsp_request(const char **args, int *orig_arg
 			if (!istlen(conf->reason_var))
 				goto parse_err;
 		} else
-			goto parse_err;
+			break;
 
 		++cur_arg;
 	}
