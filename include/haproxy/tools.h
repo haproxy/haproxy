@@ -608,6 +608,48 @@ static forceinline void memcpy_opt_small(void *dst, const void *src, size_t len)
 		memcpy(d, s, len);
 }
 
+/* copies <len> bytes from <src> to <dst>, converting upper case characters to
+ * lower case ones. Nothing else is changed. It's expected to be used inlined
+ * inside other functions operating on short strings (handles one char at a
+ * time. It is designed this way to permit the compiler to vectorize it when
+ * it makes sense (easy via cmp/mask/sub since len is known). NUL chars are
+ * properly copied and none is appended.
+ */
+static forceinline void memlower(void *dst, const void *src, size_t len)
+{
+	const uchar *_src = src;
+	uchar *_dst = dst;
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		if ((_src[i] >= 'A') && (_src[i] <= 'Z'))
+			_dst[i] = _src[i] + 'a' - 'A';
+		else
+			_dst[i] = _src[i];
+	}
+}
+
+/* copies <len> bytes from <src> to <dst>, converting lower case characters to
+ * upper case ones. Nothing else is changed. It's expected to be used inlined
+ * inside other functions operating on short strings (handles one char at a
+ * time. It is designed this way to permit the compiler to vectorize it when
+ * it makes sense (easy via cmp/mask/sub since len is known). NUL chars are
+ * properly copied and none is appended.
+ */
+static forceinline void memupper(void *dst, const void *src, size_t len)
+{
+	const uchar *_src = src;
+	uchar *_dst = dst;
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		if ((_src[i] >= 'a') && (_src[i] <= 'z'))
+			_dst[i] = _src[i] + 'A' - 'a';
+		else
+			_dst[i] = _src[i];
+	}
+}
+
 /* This function returns the first unused key greater than or equal to <key> in
  * ID tree <root>. Zero is returned if no place is found.
  */
