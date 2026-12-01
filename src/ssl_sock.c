@@ -4363,6 +4363,9 @@ ssl_sock_initial_ctx(struct bind_conf *bind_conf)
 #ifdef SSL_OP_NO_RENEGOTIATION
 	options |= SSL_OP_NO_RENEGOTIATION;
 #endif
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+	options |= SSL_OP_IGNORE_UNEXPECTED_EOF;
+#endif
 
 #ifdef SSL_OP_NO_RX_CERTIFICATE_COMPRESSION
 	if (global_ssl.certificate_compression == 0)
@@ -5654,6 +5657,9 @@ static int ssl_sock_prepare_srv_ssl_ctx(const struct server *srv, SSL_CTX *ctx)
 		options |= SSL_OP_NO_RENEGOTIATION;
 	else if (srv->ssl_ctx.renegotiate == SSL_RENEGOTIATE_ON)
 		options &= ~SSL_OP_NO_RENEGOTIATION;
+#endif
+#ifdef SSL_OP_IGNORE_UNEXPECTED_EOF
+	options |= SSL_OP_IGNORE_UNEXPECTED_EOF;
 #endif
 
 #ifdef SSL_OP_NO_RX_CERTIFICATE_COMPRESSION
