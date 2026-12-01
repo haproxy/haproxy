@@ -1280,7 +1280,10 @@ int h1_format_htx_msg(const struct htx *htx, struct buffer *outbuf, struct h1_hd
 				goto full;
 		}
 		else if (type == HTX_BLK_TLR) {
-			if ((flags & HTX_SL_F_CHNK) && has_eod == 0 && !b_putblk(outbuf, "0\r\n", 3))
+			/* Trailers are ignored if the message is not chunked */
+			if (!(flags & HTX_SL_F_CHNK))
+				continue;
+			if (has_eod == 0 && !b_putblk(outbuf, "0\r\n", 3))
 				goto full;
 			has_eod = 1;
 			n = htx_get_blk_name(htx, blk);
