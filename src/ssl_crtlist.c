@@ -79,6 +79,9 @@ void ssl_sock_free_ssl_conf(struct ssl_bind_conf *conf)
 #if defined(SSL_CTX_set1_client_sigalgs_list)
 		ha_free(&conf->client_sigalgs);
 #endif
+#ifdef USE_ECH
+	ha_free(&conf->ech_filedir);
+#endif
 	}
 }
 
