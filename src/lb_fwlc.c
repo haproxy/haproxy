@@ -848,7 +848,7 @@ redo:
 			 * If we have a bigger element than the smallest recorded, and we're up to date,
 			 * update the smallest one.
 			 */
-			if (likely(newcurseq == curseq && FWLC_LBPRM_SMALLEST(newcurseq) < node->key)) {
+			if (likely(!avoided && newcurseq == curseq && FWLC_LBPRM_SMALLEST(newcurseq) < node->key)) {
 				if (fwlc_set_seq_and_smallest(&p->lbprm, curseq, FWLC_LBPRM_SEQ(curseq), node->key) != 0) {
 					curseq = FWLC_LBPRM_SEQ(curseq) | ((uint64_t)node->key << 32);
 					__ha_barrier_store();
