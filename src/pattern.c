@@ -1474,6 +1474,12 @@ int pat_idx_tree_pfx(struct pattern_expr *expr, struct pattern *pat, char **err)
 	/* Process the key len */
 	len = pat->len;
 
+	/* If the string is longer than what ebtrees may index (32767 bits) we
+	 * cannot use trees.
+	 */
+	if (len >= 4095)
+		return pat_idx_list_str(expr, pat, err);
+
 	/* node memory allocation */
 	node = calloc(1, sizeof(*node) + len + 1);
 	if (!node) {
