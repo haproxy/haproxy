@@ -101,16 +101,20 @@ struct ssl_bind_conf *crtlist_dup_ssl_conf(struct ssl_bind_conf *src)
 
 #if defined(OPENSSL_NPN_NEGOTIATED) && !defined(OPENSSL_NO_NEXTPROTONEG)
 	if (src->npn_str) {
-		dst->npn_str = strdup(src->npn_str);
+		dst->npn_str = calloc(1, src->npn_len + 1);
 		if (!dst->npn_str)
 			goto error;
+		memcpy(dst->npn_str, src->npn_str, src->npn_len);
+		dst->npn_len = src->npn_len;
 	}
 #endif
 #ifdef TLSEXT_TYPE_application_layer_protocol_negotiation
 	if (src->alpn_str) {
-		dst->alpn_str = strdup(src->alpn_str);
+		dst->alpn_str = calloc(1, src->alpn_len + 1);
 		if (!dst->alpn_str)
 			goto error;
+		memcpy(dst->alpn_str, src->alpn_str, src->alpn_len);
+		dst->alpn_len = src->alpn_len;
 	}
 #endif
 	if (src->ca_file) {
