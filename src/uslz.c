@@ -731,7 +731,7 @@ int uslz_eob_follows(struct uslz_stream *state)
 	unsigned long bit_accum = state->bit_accum;
 	unsigned char num_bits = state->num_bits;
 	unsigned int hi = state->huff_index;
-	unsigned int sym;
+	unsigned int sym = 0;
 	int ret;
 
 	if (state->dec_bsize < state->out_max || state->state != USLZ_ST_READ_SYMBOL)
