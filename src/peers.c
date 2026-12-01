@@ -2836,6 +2836,7 @@ int peer_send_msgs(struct appctx *appctx,
 		struct shared_table *st;
 		struct shared_table *last_local_table;
 		int updates = 0;
+		int resync_state;
 
 		last_local_table = peer->last_local_table;
 		if (!last_local_table)
@@ -2844,6 +2845,7 @@ int peer_send_msgs(struct appctx *appctx,
 			peer->stop_local_table = last_local_table;
 		st = peer->stop_local_table->next;
 
+		resync_state = HA_ATOMIC_LOAD(&peers->flags) & PEERS_RESYNC_STATEMASK;
 		while (1) {
 			if (!st)
 				st = peer->tables;
@@ -2866,7 +2868,17 @@ int peer_send_msgs(struct appctx *appctx,
 					repl = -1;
 					goto end;
 				}
-				must_send = (peer->learnstate == PEER_LR_ST_NOTASSIGNED) && (st->last_pushed != st->table->localupdate);
+				/* A reloaded process must not push anything before
+				 * it has learnt its tables, or the values it
+				 * counted meanwhile overwrite the counters of the
+				 * other peers, which then continue from them and
+				 * lose their history. An instance started on its
+				 * own (cold start, no old process to learn from)
+				 * keeps pushing immediately.
+				 */
+				must_send = (peer->learnstate == PEER_LR_ST_NOTASSIGNED) &&
+				            (!nb_oldpids || resync_state == PEERS_RESYNC_FINISHED) &&
+				            (st->last_pushed != st->table->localupdate);
 				HA_RWLOCK_RDUNLOCK(STK_TABLE_UPDT_LOCK, &st->table->updt_lock);
 
 				if (must_send) {
