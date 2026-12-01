@@ -40,6 +40,7 @@
 #include <haproxy/log.h>
 #include <haproxy/mux_quic.h>
 #include <haproxy/ncbuf.h>
+#include <haproxy/obj_type.h>
 #include <haproxy/pipe.h>
 #include <haproxy/proxy.h>
 #include <haproxy/quic_ack.h>
@@ -1097,7 +1098,7 @@ struct task *qc_process_timer(struct task *task, void *ctx, unsigned int state)
  *
  * Returns the newly allocated quic_conn instance on success or NULL on error.
  */
-struct quic_conn *qc_new_conn(void *target,
+struct quic_conn *qc_new_conn(enum obj_type *target,
                               const struct quic_rx_packet *initial_pkt,
                               const struct quic_cid *token_odcid,
                               struct connection *conn,
@@ -1106,14 +1107,28 @@ struct quic_conn *qc_new_conn(void *target,
                               struct sockaddr_storage *peer_addr)
 {
 	struct quic_conn *qc = NULL;
-	struct listener *l = objt_listener(target);
-	struct server *srv = objt_server(target);
-	struct proxy *prx = l ? l->bind_conf->frontend : __objt_server(target)->proxy;
+	struct listener *l = NULL;
+	struct server *srv = NULL;
+	struct proxy *prx;
 	const struct quic_cc_algo *cc_algo = NULL;
 	size_t max_cwnd;
 	unsigned int next_actconn = 0, next_sslconn = 0, next_handshake = 0;
 
 	TRACE_ENTER(QUIC_EV_CONN_INIT);
+
+	switch (obj_type(target)) {
+	case OBJ_TYPE_LISTENER:
+		l = __objt_listener(target);
+		prx = l->bind_conf->frontend;
+		break;
+	case OBJ_TYPE_SERVER:
+		srv = __objt_server(target);
+		prx = srv->proxy;
+		break;
+	default:
+		ABORT_NOW();
+		return NULL;
+	}
 
 	next_sslconn = increment_sslconn();
 	if (!next_sslconn) {

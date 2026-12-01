@@ -2002,7 +2002,7 @@ static struct quic_conn *quic_rx_pkt_retrieve_conn(struct quic_rx_packet *pkt,
 				in46un_to_addr(&pkt->saddr, &saddr);
 				in46un_to_addr(&dgram->daddr, &daddr);
 
-				qc = qc_new_conn(l, pkt, &token_odcid, NULL, conn_id,
+				qc = qc_new_conn(&l->obj_type, pkt, &token_odcid, NULL, conn_id,
 				                 &daddr, &saddr);
 				if (qc == NULL) {
 					quic_cid_delete(conn_id); /* Removes CID from global tree as it points to a NULL qc. */
