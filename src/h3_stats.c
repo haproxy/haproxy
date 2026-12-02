@@ -1,3 +1,5 @@
+#include <haproxy/h3_stats.h>
+
 #include <haproxy/h3.h>
 #include <haproxy/qpack-t.h>
 #include <haproxy/stats.h>
