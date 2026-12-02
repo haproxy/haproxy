@@ -2363,6 +2363,13 @@ static size_t fcgi_strm_send_stdin(struct fcgi_conn *fconn, struct fcgi_strm *fs
 				break;
 
 			default:
+				/* A block carrying the EOM flag (EOT or NOOP)
+				 * ends the message. Stop here and let the
+				 * caller handle it, to send the empty STDIN
+				 * record. Other blocks (trailers) are dropped.
+				 */
+				if (blk->flags & HTX_BLK_FL_EOM)
+					goto done;
 				break;
 		}
 		total += size;
