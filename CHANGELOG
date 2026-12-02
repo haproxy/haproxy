@@ -1,6 +1,9 @@
 ChangeLog :
 ===========
 
+2026/12/02 : 3.6-dev0
+    - MINOR: version: mention that it's development again
+
 2026/12/02 : 3.5.0
     - BUG/MEDIUM: http-htx: normalize Host header carrying the scheme's default port
     - MEDIUM: http: reject percent-encoded chars in the authority and Host
