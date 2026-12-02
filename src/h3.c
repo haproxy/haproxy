@@ -3903,6 +3903,7 @@ static int h3_init(struct qcc *qcc)
 	h3c->flags = 0;
 	h3c->id_shut_l = 0;
 	h3c->id_shut_r = 0;
+	h3c->hdng_prf = NULL;
 
 	qcc->ctx = h3c;
 	h3c->prx_counters = qc_counters(qcc->conn->target, &h3_stats_module);
