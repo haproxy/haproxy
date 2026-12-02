@@ -263,6 +263,10 @@ INITCALL1(STG_REGISTER, stats_register_module, &h3_stats_module);
 
 void h3_inc_err_cnt(struct h3_counters *ctrs, int error_code)
 {
+	/* Only needed for dispatch/option transparent, though such connection cannot carry QUIC/H3. */
+	if (!ctrs)
+		return;
+
 	switch (error_code) {
 	case H3_ERR_NO_ERROR:
 		HA_ATOMIC_INC(&ctrs->h3_no_error);
@@ -332,6 +336,10 @@ void h3_inc_err_cnt(struct h3_counters *ctrs, int error_code)
 
 void h3_inc_frame_type_cnt(struct h3_counters *ctrs, int frm_type)
 {
+	/* Only needed for dispatch/option transparent, though such connection cannot carry QUIC/H3. */
+	if (!ctrs)
+		return;
+
 	switch (frm_type) {
 	case H3_FT_DATA:
 		HA_ATOMIC_INC(&ctrs->h3_data);
