@@ -1,6 +1,92 @@
 ChangeLog :
 ===========
 
+2026/12/02 : 3.5.0
+    - BUG/MEDIUM: http-htx: normalize Host header carrying the scheme's default port
+    - MEDIUM: http: reject percent-encoded chars in the authority and Host
+    - DOC: security: a few more clarifications on report processing
+    - BUG/MINOR: jwt: Create jwt tree entry even for new empty certificates
+    - BUG/MEDIUM: jwt: Add refcount to jwt tree entry
+    - BUG/MINOR: jwt: Do not keep ckch_store if jwt tree entry creation failed
+    - BUG/MINOR: jwt: Create jwt tree entry even for new empty certificates
+    - Revert "BUG/MINOR: jwt: Create jwt tree entry even for new empty certificates"
+    - BUG/MAJOR: h3: prevent demux full BUG_ON() crash with incomplete DATA
+    - CLEANUP: mux_quic: fix indentation in rcv_buf
+    - DEV: sslkeylogger: mark it as a debugging tool only
+    - BUG/MEDIUM: mux-h2: don't block other streams while waiting for a tunnel
+    - BUG/MINOR: jwe: check that the EC point is on the curve
+    - BUG/MINOR: ocsp: Increment certificate_ocsp refcount in 'ssl_sock_copy_cert_key_and_chain'
+    - BUG/MEDIUM: ssl: prevent CN fallback when a SAN extension is present
+    - BUG/MINOR: http-fetch: only defrag HTX message with payload when fetching body
+    - MINOR: http-ana: remove the HTX defrag when waiting for a message payload
+    - BUG/MEDIUM: backend: only start the mux early when 0-RTT may be used
+    - BUG/MEDIUM: backend: read the cached ALPN only once in connect_server()
+    - BUG/MEDIUM: connection: use the websocket mux after the handshake too
+    - BUG/MINOR: connection: don't use the cached ALPN if SSL_NO_CACHED_INFO
+    - BUG/MINOR: stick-table: don't deinit the buckets of a never initialized table
+    - DOC: configuration: warn against using SSLKEYLOGFILE
+    - MINOR: ssl: warn at startup when SSLKEYLOGFILE is set
+    - BUILD: compression: silence clang's -Wunused-but-set-global on comp_res_ring
+    - BUG/MINOR: http-ana: let s-maxage override a null max-age whatever their order
+    - BUG/MEDIUM: http-ana: do not let "public" cancel directives forbidding storage
+    - MINOR: http-ana: add a transaction flag for requests forbidding storage
+    - BUG/MINOR: http-ana: do not store responses to requests with "no-store"
+    - MINOR: mux-quic: add conn flag on glitch error set
+    - BUG/MINOR: mux-quic: fix crash on frame alloc failure after glitch error
+    - BUG/MINOR: mux-quic: fix crash with double qcc_set_error() on QCS free
+    - BUG/MINOR: deviceatlas: fix free() of an uninitialized cnew in checkinst
+    - BUG/MINOR: log: preserve NULL bytes of strings with "bin"
+    - BUG/MINOR: quic-be: install the peer CID only from an accepted Initial
+    - REGTESTS: quic: backend must adopt the SCID of the first valid Initial
+    - BUG/MEDIUM: mux-h1: defer read0 while input is buffered
+    - BUG/MINOR: spoe: force "always" reuse policy when converting SPOP backend
+    - BUG/MINOR: stats: never add an empty DATA block in the HTX message
+    - BUG/MINOR: flt-decomp: don't leave an empty DATA block when draining
+    - MINOR: htx: never create, leave nor accept an empty HTX block
+    - DOC: config: Fix docroot description indentation
+    - DOC: config: document the FCGI path handling and its security implications
+    - BUG/MINOR: h1-htx: report the trailer parsing error position
+    - MINOR: tools: add memupper() / memlower() to convert a memory block
+    - CLEANUP: pattern: remove the unneeded strlen in pat_idx_tree_pfx()
+    - CLEANUP: sample: reduce struct sample by filling a hole
+    - OPTIM: acl: always keep the local sample 64-byte aligned
+    - OPTIM: acl: only reset ctx and flags, not the whole sample
+    - OPTIM: pattern: use ebst_lookup_len() when possible
+    - CLEANUP: quic: refactor qc_new_conn() to use an obj_type
+    - BUG/MINOR: ssl: free ech_filedir in ssl_sock_free_ssl_conf()
+    - BUG/MINOR: ssl: fix ALPN/NPN loss on duplicated crt-list ssl configs
+    - BUG/MEDIUM: ssl: fix verify bypass on duplicated crt-list ssl configs
+    - BUG/MEDIUM: leastconn: don't hide an avoided server from later lookups
+    - Revert "OPTIM: acl: only reset ctx and flags, not the whole sample"
+    - Revert "BUG/MINOR: http-ana: Increment scf bytes_out value if an haproxy error is sent"
+    - BUG/MEDIUM: peers: do not clear the alive flag of a replacement session
+    - BUILD: mux-quic: silence an invalid null-deref warning at -O1
+    - IMPORT: uslz: fix a build warning with gcc -O1
+    - BUG/MINOR: pattern: do not index too large prefixes using the tree
+    - BUG/MINOR: ocsp: Fix too strict parser of 'do-ocsp-request' action
+    - DOC: vars: Add missing http/tcp-check part of the set-vars-from-map action
+    - BUG/MEDIUM: ssl: ignore unexpected EOFs reported by the SSL library
+    - MEDIUM: ssl: never return 0 from the BIO read callback
+    - BUG/MEDIUM: peers: don't push updates before a reloaded process resyncs
+    - BUG/MINOR: server: reject from/name in peers section
+    - MINOR: ssl: unset SSLKEYLOGFILE unless explicitly allowed
+    - DOC: config: ssl_c_err, ssl_c_ca_err and ssl_c_ca_err_depth on resumed sessions
+    - BUG/MEDIUM: ssl: do not resume sessions whose client cert failed the verification
+    - CLEANUP: mux-quic: adjust includes statements
+    - BUG/MEDIUM: mux-h1: accept a late EOM on content-length messages
+    - BUG/MEDIUM: compression: finish the stream on a NOOP block with EOM
+    - BUG/MEDIUM: flt-decomp: don't forward trailers before pending data
+    - BUG/MEDIUM: flt-decomp: report an error on a truncated payload
+    - BUG/MEDIUM: flt-decomp: allocate the buffer to emit pending data
+    - BUG/MEDIUM: flt-decomp: skip responses without a transfer length
+    - BUG/MEDIUM: flt-decomp: accept an empty payload
+    - BUG/MINOR: flt-decomp: don't lose emitted data on a truncated payload
+    - BUG/MEDIUM: mux-h2: send END_STREAM when the trailers are dropped
+    - BUG/MINOR: mux-fcgi: don't send the empty STDIN record twice
+    - BUG/MEDIUM: mux-fcgi: send the empty STDIN record after a chunked request
+    - DEV: patchbot: prepare for new version 3.6-dev
+    - MINOR: version: mention that 3.5 is stable now
+
 2026/11/25 : 3.5-dev14
     - BUG/MINOR: mux-quic: fix QMux Rx buffer leak on MUX init failure
     - BUG/MEDIUM: quic: never advertise more streams than configured
