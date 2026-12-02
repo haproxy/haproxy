@@ -8035,16 +8035,19 @@ static size_t h2s_make_trailers(struct h2s *h2s, struct htx *htx)
 	int hdr;
 	int idx;
 	int eom = 0;
+	int drop;
 
 	TRACE_ENTER(H2_EV_TX_FRAME|H2_EV_TX_HDR, h2c->conn, h2s);
 
 	/* get trailers. */
 	hdr = 0;
 
-	/* Skip the trailers because the corresponding conf option was set */
-	if ((!(h2c->flags & H2_CF_IS_BACK) && (h2c->proxy->options & PR_O_HTTP_DROP_RES_TRLS)) ||
-	    ((h2c->flags & H2_CF_IS_BACK) && (h2c->proxy->options & PR_O_HTTP_DROP_REQ_TRLS)))
-		goto skip_trailers;
+	/* Skip the trailers if the corresponding conf option was set. But the
+	 * blocks must still be parsed to find the EOT and to know if the
+	 * message is finished, to emit the ES flag.
+	 */
+	drop = ((!(h2c->flags & H2_CF_IS_BACK) && (h2c->proxy->options & PR_O_HTTP_DROP_RES_TRLS)) ||
+		((h2c->flags & H2_CF_IS_BACK) && (h2c->proxy->options & PR_O_HTTP_DROP_REQ_TRLS)));
 
 	for (blk = htx_get_head_blk(htx); blk; blk = htx_get_next_blk(htx, blk)) {
 		type = htx_get_blk_type(blk);
@@ -8054,6 +8057,8 @@ static size_t h2s_make_trailers(struct h2s *h2s, struct htx *htx)
 			break;
 		}
 		if (type == HTX_BLK_TLR) {
+			if (drop)
+				continue;
 			if (unlikely(hdr >= sizeof(list)/sizeof(list[0]) - 1)) {
 				TRACE_ERROR("too many headers", H2_EV_TX_FRAME|H2_EV_TX_HDR|H2_EV_H2S_ERR, h2c->conn, h2s);
 				goto fail;
@@ -8069,7 +8074,6 @@ static size_t h2s_make_trailers(struct h2s *h2s, struct htx *htx)
 		}
 	}
 
- skip_trailers:
 	/* marker for end of trailers */
 	list[hdr].n = ist("");
 
