@@ -4362,16 +4362,9 @@ static size_t fcgi_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 				break;
 
 			case HTX_BLK_EOT:
-				if (blk->flags & HTX_BLK_FL_EOM) {
-					TRACE_PROTO("sending FCGI STDIN record", FCGI_EV_TX_RECORD|FCGI_EV_TX_STDIN, fconn->conn, fstrm, htx);
-					ret = fcgi_strm_send_empty_stdin(fconn, fstrm);
-					if (!ret)
-						goto done;
-				}
-				__fallthrough;
-
 			case HTX_BLK_NOOP:
-				/* Nothing is emitted for a NOOP block. But if it
+				/* Nothing is emitted for EOT and NOOP blocks
+				 * (trailers are not supported). But if it
 				 * carries the EOM flag, an empty STDIN record
 				 * is sent to signal the end of the request.
 				 */
