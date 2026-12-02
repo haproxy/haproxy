@@ -422,6 +422,19 @@ static int decomp_stream_blk(struct stream *s, struct filter *f, struct channel 
 			if (ret == -1)
 				goto error;
 
+			/* The whole message was received and all the input was
+			 * consumed, but the decompression state was flushed
+			 * with no data produced and the decompression is still
+			 * not finished. It means the compressed payload was
+			 * truncated. Nothing more will come, so it is an
+			 * error. Otherwise, the end of the message would be
+			 * held forever.
+			 */
+			if (!blk && ((st->flags & DECOMP_STATE_EOM_SEEN) || htx_msg_ended(htx)) &&
+			    !st->decomp_ctx->drain_len &&
+			    !(st->decomp_ctx->flags & DECOMP_CTX_FL_DONE))
+				goto error;
+
 			ret = decomp_stream_blk_drain(s, f, chn, NULL, NULL, 0);
 			total += ret;
 		}
