@@ -19,6 +19,7 @@
 #include <haproxy/global.h>
 #include <haproxy/http_ana-t.h>
 #include <haproxy/http_rules.h>
+#include <haproxy/htx.h>
 #include <haproxy/proxy.h>
 #include <haproxy/sample.h>
 #include <haproxy/stream.h>
@@ -320,7 +321,24 @@ static int bwlim_http_headers(struct stream *s, struct filter *filter, struct ht
 static int bwlim_http_payload(struct stream *s, struct filter *filter, struct http_msg *msg,
 			      unsigned int offset, unsigned int len)
 {
-	return bwlim_apply_limit(filter, msg->chn, len);
+	struct htx *htx = htxbuf(&msg->chn->buf);
+	struct htx_ret htxret;
+	int ret;
+
+	ret = bwlim_apply_limit(filter, msg->chn, len);
+	if (ret < 0 || ret >= len)
+		return ret;
+
+	/* Only the payload is subject to the limitation. If the limit ends on
+	 * the trailers (TLR blocks) or on the EOT block, it means all the data
+	 * were forwarded. So forward everything. The muxes cannot emit the
+	 * trailers partially anyway.
+	 */
+	htxret = htx_find_offset(htx, offset + ret);
+	if (htxret.blk &&
+	    (htx_get_blk_type(htxret.blk) == HTX_BLK_TLR || htx_get_blk_type(htxret.blk) == HTX_BLK_EOT))
+		ret = len;
+	return ret;
 }
 
 /**************************************************************************
