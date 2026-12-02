@@ -2280,9 +2280,6 @@ static int htx_cache_add_age_hdr(struct appctx *appctx, struct htx *htx)
 
 static size_t http_cache_fastfwd(struct appctx *appctx, struct buffer *buf, size_t count, unsigned int flags)
 {
-	struct cache_appctx *ctx = appctx->svcctx;
-	struct cache_entry *cache_ptr = ctx->entry;
-	struct shared_block *first = block_ptr(cache_ptr);
 	size_t ret;
 
 	BUG_ON(!appctx->to_forward || count > appctx->to_forward);
@@ -2290,13 +2287,13 @@ static size_t http_cache_fastfwd(struct appctx *appctx, struct buffer *buf, size
 	ret = ff_cache_dump_msg(appctx, buf, count);
 
 	if (!appctx->to_forward) {
+		/* All the payload was forwarded. The end of the message is
+		 * not reported here but by the I/O handler, via the HTX
+		 * message, for the consumer to finish the message properly
+		 * (for instance the H1 mux must emit the last chunk).
+		 */
 		se_fl_clr(appctx->sedesc, SE_FL_MAY_FASTFWD_PROD);
 		applet_fl_clr(appctx, APPCTX_FL_FASTFWD);
-		if (ctx->sent == first->len - sizeof(*cache_ptr)) {
-			applet_set_eoi(appctx);
-			applet_set_eos(appctx);
-			appctx->st0 = HTX_CACHE_END;
-		}
 	}
 	return ret;
 }
