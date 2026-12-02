@@ -244,6 +244,13 @@ static int decomp_stream_blk(struct stream *s, struct filter *f, struct channel 
 		goto end;
 	}
 
+	/* the buffer may have been released while data are still to be emitted */
+	if (!b_size(&chn->buf) && (st->decomp_ctx->drain_len || (st->flags & DECOMP_STATE_EOM_SEEN))) {
+		if (!channel_alloc_buffer(chn, &s->buffer_wait))
+			goto end;
+		htx = htx_from_buf(&chn->buf);
+	}
+
 	htxret = htx_find_offset(htx, offset);
 	offset = htxret.ret;
 	blk = htxret.blk;

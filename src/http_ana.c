@@ -1017,6 +1017,8 @@ int http_request_forward_body(struct stream *s, struct channel *req, int an_bit)
 		ret  = flt_http_payload(s, msg, htx->data);
 		if (ret < 0)
 			goto return_bad_req;
+		/* a filter may have allocated the buffer */
+		htx = htxbuf(&req->buf);
 		c_adv(req, ret);
 	}
 	else {
@@ -2269,6 +2271,8 @@ int http_response_forward_body(struct stream *s, struct channel *res, int an_bit
 		ret  = flt_http_payload(s, msg, htx->data);
 		if (ret < 0)
 			goto return_bad_res;
+		/* a filter may have allocated the buffer */
+		htx = htxbuf(&res->buf);
 		c_adv(res, ret);
 	}
 	else {
