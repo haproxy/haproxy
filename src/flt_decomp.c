@@ -332,6 +332,11 @@ static int decomp_stream_blk(struct stream *s, struct filter *f, struct channel 
 				}
 				break;
 
+			case HTX_BLK_NOOP:
+				if (!(blk->flags & HTX_BLK_FL_EOM))
+					goto consume;
+				__fallthrough;
+			case HTX_BLK_TLR:
 			case HTX_BLK_EOT:
 				if (st->decomp_ctx->drain_len) {
 					/* there is still pending data that we need to drain */
@@ -348,10 +353,18 @@ static int decomp_stream_blk(struct stream *s, struct filter *f, struct channel 
 					if (ret == -1)
 						goto error;
 
-					break; /* if decomp_ctx->drain_len is set it will be taken
-					        * care of
-						*/
-
+					/* If some data are pending or if the decompression
+					 * is not finished, this block and the following
+					 * ones must not be forwarded yet. Pending data will
+					 * be drained later, before this block. Otherwise,
+					 * the decompression is finished with no data left,
+					 * so this block must be counted as forwarded. It
+					 * must not be skipped while the following ones are
+					 * counted.
+					 */
+					if (st->decomp_ctx->drain_len ||
+					    !(st->decomp_ctx->flags & DECOMP_CTX_FL_DONE))
+						break;
 				}
 
 				/* don't forget some out of payload data such as EOT count as forwarded
@@ -362,6 +375,7 @@ static int decomp_stream_blk(struct stream *s, struct filter *f, struct channel 
 				break;
 
 			default:
+			  consume:
 				/* nothing to do with that, just forward */
 				total += htx_get_blksz(blk);
 				break;
