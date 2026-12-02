@@ -994,6 +994,16 @@ cache_store_http_end(struct stream *s, struct filter *filter,
 		return 1;
 
 	if (st && st->first_block) {
+		/* Without transfer length, the end of the response is the
+		 * close of the server connection. It is only complete on a
+		 * clean close. On error or on abort (a timeout for instance),
+		 * it is truncated and must not be cached.
+		 */
+		if (!(msg->flags & HTTP_MSGF_XFER_LEN) &&
+		    (s->scb->flags & (SC_FL_EOI|SC_FL_ERROR)) != SC_FL_EOI) {
+			disable_cache_entry(st, filter, shctx);
+			return 1;
+		}
 
 		object = (struct cache_entry *)st->first_block->data;
 
