@@ -3632,9 +3632,13 @@ static size_t h1_make_trailers(struct h1s *h1s, struct h1m *h1m, struct htx *htx
 				h1s->flags |= H1S_F_EOM_SENT;
 		}
 		else if (type == HTX_BLK_NOOP) {
-			/* Consume the NOOP block, nothing is emitted. But EOM is unexpected before EOT */
-			if (blk->flags & HTX_BLK_FL_EOM)
-				goto error;
+			/* Consume the NOOP block, nothing is emitted. EOM is unexpected for chunked messages */
+			if (blk->flags & HTX_BLK_FL_EOM) {
+				if (h1m->flags & H1_MF_CHNK)
+					goto error;
+				h1m->state = H1_MSG_DONE;
+				h1s->flags |= H1S_F_EOM_SENT;
+			}
 		}
 
 	  nextblk:
