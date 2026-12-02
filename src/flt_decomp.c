@@ -496,6 +496,10 @@ static int decomp_strm_http_headers(struct stream *s, struct filter *f, struct h
 	if (msg->flags & HTTP_MSGF_BODYLESS)
 		goto no_decomp;
 
+	/* the end of the payload is unknown without a transfer length */
+	if (!(msg->flags & HTTP_MSGF_XFER_LEN))
+		goto no_decomp;
+
 	if (msg->chn->flags & CF_ISRESP) {
 		struct http_txn *txn = s->txn.http;
 
