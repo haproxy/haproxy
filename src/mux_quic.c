@@ -18,7 +18,6 @@
 #include <haproxy/qcm_qmux.h>
 #include <haproxy/qcm_trace.h>
 #include <haproxy/quic_conn.h>
-#include <haproxy/quic_enc.h>
 #include <haproxy/quic_fctl.h>
 #include <haproxy/quic_frame.h>
 #include <haproxy/quic_pacing.h>
@@ -30,13 +29,13 @@
 #include <haproxy/quic_tx.h>
 #include <haproxy/quic_utils.h>
 #include <haproxy/session.h>
-#include <haproxy/server-t.h>
-#include <haproxy/ssl_sock-t.h>
+#include <haproxy/server.h>
 #include <haproxy/stconn.h>
+#include <haproxy/task.h>
+#include <haproxy/ticks.h>
 #include <haproxy/time.h>
 #include <haproxy/trace.h>
 #include <haproxy/xprt_qmux.h>
-#include <haproxy/xref.h>
 
 DECLARE_TYPED_POOL(pool_head_qcc, "qcc", struct qcc);
 DECLARE_TYPED_POOL(pool_head_qcs, "qcs", struct qcs);

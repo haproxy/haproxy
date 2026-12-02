@@ -10,7 +10,6 @@
 
 #include <haproxy/buf-t.h>
 #include <haproxy/connection-t.h>
-#include <haproxy/htx-t.h>
 #include <haproxy/list-t.h>
 #include <haproxy/ncbuf-t.h>
 #include <haproxy/quic_fctl-t.h>
@@ -18,10 +17,12 @@
 #include <haproxy/quic_pacing-t.h>
 #include <haproxy/quic_stream-t.h>
 #include <haproxy/quic_utils-t.h>
-#include <haproxy/session-t.h>
-#include <haproxy/stconn-t.h>
 #include <haproxy/task-t.h>
 #include <haproxy/time-t.h>
+
+struct proxy;
+struct session;
+struct sedesc;
 
 /* Stream types */
 enum qcs_type {

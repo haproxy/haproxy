@@ -3,7 +3,6 @@
 
 #ifdef USE_QUIC
 
-#include <haproxy/api-t.h>
 #include <haproxy/buf.h>
 #include <haproxy/trace.h>
 

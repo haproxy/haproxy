@@ -1,6 +1,5 @@
 #include <haproxy/qcm_http.h>
 
-#include <haproxy/api-t.h>
 #include <haproxy/htx.h>
 #include <haproxy/qcm_trace.h>
 

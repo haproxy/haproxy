@@ -6,12 +6,13 @@
 #error "Must define USE_OPENSSL"
 #endif
 
+#include <haproxy/mux_quic-t.h>
+
 #include <haproxy/api.h>
 #include <haproxy/connection.h>
+#include <haproxy/global-t.h>
 #include <haproxy/list.h>
-#include <haproxy/mux_quic-t.h>
 #include <haproxy/quic_tune.h>
-#include <haproxy/stconn.h>
 
 #include <haproxy/h3.h>
 #include <haproxy/hq_interop.h>
