@@ -388,6 +388,10 @@ comp_http_payload(struct stream *s, struct filter *filter, struct http_msg *msg,
 				}
 				break;
 
+			case HTX_BLK_NOOP:
+				if (!(blk->flags & HTX_BLK_FL_EOM))
+					goto consume;
+				__fallthrough;
 			case HTX_BLK_TLR:
 			case HTX_BLK_EOT:
 				if (htx_compression_buffer_end(st, out, 1, dir) < 0)
