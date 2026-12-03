@@ -3751,6 +3751,20 @@ static struct h2s *h2c_frt_handle_headers(struct h2c *h2c, struct h2s *h2s)
 		hdng_chk = http_hdng_chk;
 		http_reset_hardening_check(&http_hdng_chk);
 
+		if (h2c->st0 >= H2_CS_ERROR) {
+			/* unrecoverable error (e.g. HPACK) */
+			h2_sess_log_conn(h2c->conn->owner);
+			goto out;
+		}
+		if (error == 0) {
+			/* incomplete header block (e.g. pending CONTINUATION):
+			 * it must be fully decoded to keep the HPACK decoder
+			 * synchronized, so we'll come back.
+			 */
+			if (!(h2c->flags & (H2_CF_DEM_BLOCK_ANY | H2_CF_DEM_DFULL)))
+				h2c->flags |= H2_CF_DEM_SHORT_READ;
+			goto out;
+		}
 		h2_sess_log_strm(h2c->conn->owner);
 		h2s = (struct h2s*)h2_error_stream;
 		h2c_report_glitch(h2c, 1, "rcvd H2 trailers on closed stream");
@@ -3950,6 +3964,16 @@ static struct h2s *h2c_bck_handle_headers(struct h2c *h2c, struct h2s *h2s)
 		 * the data and send another RST.
 		 */
 		error = h2c_dec_hdrs(h2c, &rxbuf, &flags, &body_len, NULL);
+		if (h2c->st0 >= H2_CS_ERROR || error == 0) {
+			/* unrecoverable error, or incomplete header block
+			 * (e.g. pending CONTINUATION) that must be fully
+			 * decoded to keep the HPACK decoder synchronized.
+			 */
+			if (error == 0 && !(h2c->flags & (H2_CF_DEM_BLOCK_ANY | H2_CF_DEM_DFULL)))
+				h2c->flags |= H2_CF_DEM_SHORT_READ;
+			h2_release_buf(h2c, &rxbuf);
+			goto fail;
+		}
 		h2s = (struct h2s*)h2_error_stream;
 		h2c->st0 = H2_CS_FRAME_E;
 		goto send_rst;
