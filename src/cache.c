@@ -1883,6 +1883,9 @@ enum act_return http_action_store_cache(struct act_rule *rule, struct proxy *px,
 			uint32_t sz = htx_get_blksz(blk);
 			struct ist header_name = IST_NULL;
 
+			if (type == HTX_BLK_UNUSED)
+				continue;
+
 			/* The cache serves its copies with a freshly computed
 			 * Age, so the Age headers are not stored. They are left
 			 * in the response which is forwarded as-is.
