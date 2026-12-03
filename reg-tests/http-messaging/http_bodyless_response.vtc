@@ -128,3 +128,11 @@ client c2 -connect ${h1_fe2_sock} {
         expect resp.status == 200
         expect resp.body == "last response"
 } -run
+
+# The H2 server may end a bodyless response announcing a content-length with
+# an empty DATA frame carrying ES. It must not be reported as a protocol
+# error.
+haproxy h1 -cli {
+        send "show stat fe2 2 -1 typed"
+        expect ~ "B\\.[0-9.]*h2_detected_strm_protocol_errors\\.1:MCPV:u64:0\n"
+}

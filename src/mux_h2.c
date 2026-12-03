@@ -4148,7 +4148,11 @@ static int h2c_handle_data(struct h2c *h2c, struct h2s *h2s)
 		else
 			h2s_close(h2s);
 
-		if (h2s->flags & H2_SF_DATA_CLEN && h2s->body_len) {
+		/* Note that bodyless only applies to responses, even when
+		 * reported on the request (e.g. HEAD).
+		 */
+		if ((h2s->flags & H2_SF_DATA_CLEN) && h2s->body_len &&
+		    (!(h2c->flags & H2_CF_IS_BACK) || !(h2s->flags & H2_SF_BODYLESS_RESP))) {
 			/* RFC7540#8.1.2 */
 			h2c_report_glitch(h2c, 1, "ES on DATA frame before content-length");
 			TRACE_ERROR("ES on DATA frame before content-length", H2_EV_RX_FRAME|H2_EV_RX_DATA, h2c->conn, h2s);
