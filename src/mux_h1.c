@@ -3216,6 +3216,12 @@ static size_t h1_make_data(struct h1s *h1s, struct h1m *h1m, struct buffer *buf,
 				goto error;
 			}
 			h1m->curr_len -= count;
+			if (eom && h1m->curr_len) {
+				COUNT("less payload than announced (0-copy)");
+				TRACE_ERROR("less payload than announced",
+					    H1_EV_TX_DATA|H1_EV_STRM_ERR|H1_EV_H1C_ERR|H1_EV_H1S_ERR, h1c->conn, h1s);
+				goto error;
+			}
 			if (!h1m->curr_len)
 				h1m->state = (eom ? H1_MSG_DONE : H1_MSG_TRAILERS);
 		}
@@ -3358,6 +3364,12 @@ static size_t h1_make_data(struct h1s *h1s, struct h1m *h1m, struct buffer *buf,
 					goto error;
 				}
 				h1m->curr_len -= vlen;
+				if (last_data && h1m->curr_len) {
+					COUNT("less payload than announced");
+					TRACE_ERROR("less payload than announced",
+						    H1_EV_TX_DATA|H1_EV_STRM_ERR|H1_EV_H1C_ERR|H1_EV_H1S_ERR, h1c->conn, h1s);
+					goto error;
+				}
 			}
 			else if (h1m->flags & H1_MF_CHNK) {
 				h1m->curr_len -= vlen;
@@ -3399,6 +3411,13 @@ static size_t h1_make_data(struct h1s *h1s, struct h1m *h1m, struct buffer *buf,
 				if (!chunk_memcat(&outbuf, "0\r\n", 3))
                                         goto full;
 			}
+			else if ((h1m->flags & H1_MF_CLEN) && h1m->curr_len) {
+				/* The trailers are after the payload */
+				COUNT("less payload than announced");
+				TRACE_ERROR("less payload than announced",
+					    H1_EV_TX_DATA|H1_EV_STRM_ERR|H1_EV_H1C_ERR|H1_EV_H1S_ERR, h1c->conn, h1s);
+				goto error;
+			}
 			h1m->state = H1_MSG_TRAILERS;
 			break;
 		}
@@ -3423,6 +3442,12 @@ static size_t h1_make_data(struct h1s *h1s, struct h1m *h1m, struct buffer *buf,
 					if (!chunk_memcat(&outbuf, "0\r\n\r\n", 5))
 						goto full;
 					last_data = 1;
+				}
+				else if ((h1m->flags & H1_MF_CLEN) && h1m->curr_len) {
+					COUNT("less payload than announced");
+					TRACE_ERROR("less payload than announced",
+						    H1_EV_TX_DATA|H1_EV_STRM_ERR|H1_EV_H1C_ERR|H1_EV_H1S_ERR, h1c->conn, h1s);
+					goto error;
 				}
 				else
 					last_data = 1;
@@ -5526,7 +5551,22 @@ static size_t h1_done_ff(struct stconn *sc)
 	if (h1m->curr_len)
 		h1m->curr_len -= total;
 
-	if (!h1m->curr_len && (h1m->flags & H1_MF_CLEN)) {
+	if ((sd->iobuf.flags & IOBUF_FL_EOI) && (h1m->flags & H1_MF_CLEN) &&
+	    h1m->curr_len > (sd->iobuf.pipe ? sd->iobuf.pipe->data : 0)) {
+		/* The end of the message was reached but less payload than
+		 * announced was forwarded (data still in the pipe will be sent
+		 * later). Here we are called by the producer, so the stream
+		 * must be woken up to be notified of the error.
+		 */
+		h1s->flags |= H1S_F_PROCESSING_ERROR;
+		se_fl_set(h1s->sd, SE_FL_ERROR);
+		se_report_term_evt(h1s->sd, se_tevt_type_proto_err);
+		COUNT("less payload than announced (fast-forward)");
+		TRACE_ERROR("less payload than announced",
+			    H1_EV_STRM_SEND|H1_EV_STRM_ERR|H1_EV_H1C_ERR|H1_EV_H1S_ERR, h1c->conn, h1s);
+		h1_alert(h1s);
+	}
+	else if (!h1m->curr_len && (h1m->flags & H1_MF_CLEN)) {
 		h1m->state = ((sd->iobuf.flags & IOBUF_FL_EOI) ? H1_MSG_DONE : H1_MSG_TRAILERS);
 		/* Remove H1C_F_CO_MSG_MORE if a content-length was set and all the payload was sent.
 		 * At worst, it remains trailers from H2/QUIC messages that will be dropped.
