@@ -4750,7 +4750,9 @@ HTTPMessage class
   can only be called when all data of the message are visible by the current
   filter. Otherwise, an error is raised, because an earlier filter holding
   data back may already have reached the end of the message, or may expose
-  data after it.
+  data after it. Nothing is done if the end of the message was already
+  reached. An error is also raised if the message is incomplete, for instance
+  if its headers or its trailers were not fully received.
 
   :param class_httpmessage http_msg: The manipulated HTTP message.
 
