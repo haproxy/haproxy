@@ -974,8 +974,8 @@ int h1_headers_to_hdr_list(char *start, const char *stop,
 				 * (like CR and LF).
 				 */
 				if (h1m->err_pos < -1 || /* PR_O2_R*BUG_OK not set */
-				    (!(h1m->flags & H1_MF_RESP) && !(global.acc_hreq_vio & HTTP_VIO_HDR_VALUE_NUL)) ||
-				    ((h1m->flags & H1_MF_RESP) && !(global.acc_hres_vio & HTTP_VIO_HDR_VALUE_NUL))) {
+				    (!(h1m->flags & H1_MF_RESP) && !(global.acc_hreq_vio & (1U << HTTP_VIO_HDR_VALUE_NUL))) ||
+				    ((h1m->flags & H1_MF_RESP) && !(global.acc_hres_vio & (1U << HTTP_VIO_HDR_VALUE_NUL)))) {
 					state = H1_MSG_HDR_VAL;
 					goto http_msg_invalid;
 				}
