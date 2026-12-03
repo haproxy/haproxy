@@ -875,7 +875,14 @@ static size_t h1_parse_full_contig_chunks(struct h1m *h1m, struct htx **dsthtx,
 
   parsing_error:
 	(*dsthtx)->flags |= HTX_FL_PARSING_ERROR;
-	htx_remove_blk(*dsthtx, htxret.blk);
+	/* Restore the HTX block to its previous size or remove it if it was
+	 * created here. The reserved block may be an existing DATA block that
+	 * was extended. In this case, data already present must be preserved.
+	 */
+	if (!htxret.ret)
+		htx_remove_blk(*dsthtx, htxret.blk);
+	else
+		htx_change_blk_value_len(*dsthtx, htxret.blk, htxret.ret);
 	h1m->err_state = h1m->state;
 	h1m->err_pos = ofs + end + ridx - start;
 	return 0;
