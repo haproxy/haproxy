@@ -143,12 +143,19 @@ trace_htx_hexdump(struct htx *htx, unsigned int offset, unsigned int len)
 			continue;
 		}
 
+		/* <len> is a number of bytes in the HTX message, so the whole
+		 * block size must be consumed, whatever the length of its value
+		 * (e.g. NOOP blocks have no value but a size of 1 byte).
+		 */
+		sz -= offset;
+		if (sz > len)
+			sz = len;
+		len -= sz;
+
 		v = htx_get_blk_value(htx, blk);
 		v = istadv(v, offset);
 		offset = 0;
-
-		v = isttrim(v, len);
-		len -= v.len;
+		v = isttrim(v, sz);
 		if (htx_is_data_type(type))
 			trace_hexdump(v);
 	}
