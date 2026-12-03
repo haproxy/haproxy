@@ -1359,6 +1359,7 @@ int qc_alloc_ssl_sock_ctx(struct quic_conn *qc, void *target,
 	ctx->error_code = 0;
 	ctx->early_buf = BUF_NULL;
 	ctx->sent_early_data = 0;
+	ctx->flags = 0;
 	ctx->qc = qc;
 
 	if (!qc_is_back(qc)) {
