@@ -530,7 +530,11 @@ void htx_truncate(struct htx *htx, uint32_t offset)
 
 	blk = htxret.blk;
 	if (blk && htxret.ret && htx_is_data_type(htx_get_blk_type(blk))) {
+		/* The block is truncated, so it cannot carry the EOM flag
+		 * anymore: the message is not complete.
+		 */
 		htx_change_blk_value_len(htx, blk, htxret.ret);
+		blk->flags &= ~HTX_BLK_FL_EOM;
 		blk = htx_get_next_blk(htx, blk);
 	}
 	while (blk)
