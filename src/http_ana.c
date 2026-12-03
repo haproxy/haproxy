@@ -4462,9 +4462,13 @@ enum rule_result http_wait_for_msg_body(struct stream *s, struct channel *chn,
 	}
 
 	/* Now we're are waiting for the payload. We just need to know if all
-	 * data have been received or if the buffer is full.
+	 * data have been received or if the buffer is full. All data were
+	 * received if the end of the message was reached or if the trailers
+	 * were received. Note a NOOP block may be found anywhere in the
+	 * message, so it must not be considered here.
 	 */
-	if (htx_msg_ended(htx) || htx_get_tail_type(htx) > HTX_BLK_DATA)
+	if (htx_msg_ended(htx) ||
+	    htx_get_tail_type(htx) == HTX_BLK_TLR || htx_get_tail_type(htx) == HTX_BLK_EOT)
 		goto end; /* all data received */
 
 	if (bytes) {
