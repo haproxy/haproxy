@@ -636,7 +636,10 @@ struct htx_blk *__htx_add_data_type_atonce(struct htx *htx, struct ist data, enu
 	if (tailblk->flags & HTX_BLK_FL_EOM)
 		goto add_new_block;
 	if (htx_get_blk_type(tailblk) != type) {
-		if (htx_get_blk_type(tailblk) > type)
+		/* A NOOP block may be found anywhere, so it does not make the
+		 * message unordered.
+		 */
+		if (htx_get_blk_type(tailblk) > type && htx_get_blk_type(tailblk) != HTX_BLK_NOOP)
 			flags |= HTX_FL_UNORDERED;
 		goto add_new_block;
 	}
@@ -1153,7 +1156,10 @@ struct htx_ret htx_reserve_max_data(struct htx *htx)
 	if (tailblk->flags & HTX_BLK_FL_EOM)
 		goto rsv_new_block;
 	if (htx_get_blk_type(tailblk) != HTX_BLK_DATA) {
-		if (htx_get_blk_type(tailblk) > HTX_BLK_DATA)
+		/* A NOOP block may be found anywhere, so it does not make the
+		 * message unordered.
+		 */
+		if (htx_get_blk_type(tailblk) > HTX_BLK_DATA && htx_get_blk_type(tailblk) != HTX_BLK_NOOP)
 			flags |= HTX_FL_UNORDERED;
 		goto rsv_new_block;
 	}
@@ -1237,7 +1243,10 @@ size_t htx_add_data_type(struct htx *htx, const struct ist data, enum htx_blk_ty
 	if (tailblk->flags & HTX_BLK_FL_EOM)
 		goto add_new_block;
 	if (htx_get_blk_type(tailblk) != type) {
-		if (htx_get_blk_type(tailblk) > type)
+		/* A NOOP block may be found anywhere, so it does not make the
+		 * message unordered.
+		 */
+		if (htx_get_blk_type(tailblk) > type && htx_get_blk_type(tailblk) != HTX_BLK_NOOP)
 			flags |= HTX_FL_UNORDERED;
 		goto add_new_block;
 	}
