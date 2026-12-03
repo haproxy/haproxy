@@ -8564,12 +8564,17 @@ static size_t h2_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 				if (blk->flags & HTX_BLK_FL_EOM) {
 					h2s->flags &= ~H2_SF_MORE_HTX_DATA;
 					if (!(h2s->flags & H2_SF_BODY_TUNNEL)) {
-						if (h2_send_empty_data_es(h2s) > 0) {
-							if (h2s->st == H2_SS_OPEN)
-								h2s->st = H2_SS_HLOC;
-							else
-								h2s_close(h2s);
-						}
+						/* If the empty DATA frame cannot be
+						 * emitted (no room or error), the
+						 * NOOP block must be kept to not
+						 * lose the end of the message.
+						 */
+						if (h2_send_empty_data_es(h2s) <= 0)
+							goto done;
+						if (h2s->st == H2_SS_OPEN)
+							h2s->st = H2_SS_HLOC;
+						else
+							h2s_close(h2s);
 					}
 				}
 				htx_remove_blk(htx, blk);
