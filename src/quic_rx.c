@@ -1850,6 +1850,13 @@ static inline int quic_token_validate(struct quic_rx_packet *pkt,
 	goto leave;
 }
 
+/* Returns non-zero if <l>'s FD cannot be used from the current thread group. */
+static inline int quic_lstnr_is_foreign(const struct listener *l)
+{
+	return (global.tune.options & GTUNE_NO_TG_FD_SHARING) &&
+	       l->rx.bind_tgroup != tgid;
+}
+
 /* Listener only function.
  *
  * Find the associated connection to the packet <pkt> or create a new one if
@@ -1887,6 +1894,12 @@ static struct quic_conn *quic_rx_pkt_retrieve_conn(struct quic_rx_packet *pkt,
 	/* If connection already created or rebinded on another thread. */
 	if (!qc && *new_tid != -1 && tid != *new_tid)
 		goto out;
+
+	if (!qc && quic_lstnr_is_foreign(l)) {
+		TRACE_PROTO("no connection and listener from another thread group, packet dropped",
+		            QUIC_EV_CONN_LPKT, NULL, NULL, NULL, pkt->version);
+		goto err;
+	}
 
 	if (pkt->type == QUIC_PACKET_TYPE_INITIAL) {
 		BUG_ON(!pkt->version); /* This must not happen. */
@@ -2127,6 +2140,11 @@ static int quic_rx_pkt_parse(struct quic_conn *qc, struct quic_rx_packet *pkt,
 		 * sent only by servers.
 		 */
 		if (l && !pkt->version) {
+			if (quic_lstnr_is_foreign(l)) {
+				TRACE_PROTO("Packet dropped", QUIC_EV_CONN_LPKT);
+				goto drop;
+			}
+
 			 /* unsupported version, send Negotiation packet */
 			if (send_version_negotiation(l, (struct sockaddr_storage *)&dgram->daddr,
 			                             (struct sockaddr_storage *)&dgram->saddr, pkt)) {
