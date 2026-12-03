@@ -22,11 +22,29 @@ static const int fips_approved_cipher_nids[] = {
 	NID_undef
 };
 
-/* FIPS-approved elliptic curve NIDs (NIST P-curves).  NID_undef terminates the list. */
+/* FIPS-approved group NIDs (NIST P-curves, ML-KEM and hybrids).  NID_undef terminates the list. */
 static const int fips_approved_curve_nids[] = {
 	NID_X9_62_prime256v1,  /* P-256 */
 	NID_secp384r1,          /* P-384 */
 	NID_secp521r1,          /* P-521 */
+#ifdef NID_MLKEM512
+	NID_MLKEM512,
+#endif
+#ifdef NID_MLKEM768
+	NID_MLKEM768,
+#endif
+#ifdef NID_MLKEM1024
+	NID_MLKEM1024,
+#endif
+#ifdef NID_X25519MLKEM768
+	NID_X25519MLKEM768,
+#endif
+#ifdef NID_SecP256r1MLKEM768
+	NID_SecP256r1MLKEM768,
+#endif
+#ifdef NID_SecP384r1MLKEM1024
+	NID_SecP384r1MLKEM1024,
+#endif
 	NID_undef
 };
 
