@@ -823,10 +823,15 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	/* we'll check for the following URIs :
 	 * /?{s=<size>|r=<resp>|t=<time>|c=<cache>}[&{...}]
 	 * /? to get the help page.
+	 * The arguments start after the first '?', the next ones are
+	 * delimiters like '&'.
 	 */
-	while (p < end)
-		if (*p++ == '?')
+	while (p < end) {
+		if (*p++ == '?') {
 			next = p;
+			break;
+		}
+	}
 
 	if (next) {
 		arg = next;
