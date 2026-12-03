@@ -3036,8 +3036,13 @@ static size_t h1_make_eoh(struct h1s *h1s, struct h1m *h1m, struct htx *htx, siz
 		if (!chunk_memcat(&outbuf, "\r\n", 2))
 			goto full;
 		/* a CONNECT request was sent. Output processing is now blocked
-		 * waiting the server response.
+		 * waiting the server response. The request ends at its headers.
+		 * If the EOH block carries the EOM flag, the end of the message
+		 * was reached and must be tracked: tunneled data may follow and
+		 * must be skipped if the tunnel is rejected.
 		 */
+		if (blk->flags & HTX_BLK_FL_EOM)
+			h1s->flags |= H1S_F_EOM_SENT;
 		h1m->state = H1_MSG_DONE;
 		h1s->flags |= H1S_F_TX_BLK;
 		TRACE_STATE("CONNECT request waiting for tunnel mode", H1_EV_TX_DATA|H1_EV_H1S_BLK, h1c->conn, h1s);
