@@ -750,6 +750,8 @@ int var_set(const struct var_desc *desc, struct sample *smp, uint flags)
 			goto unlock;
 		}
 		var->data.u.str.data = smp->data.u.str.data;
+		var->data.u.str.size = smp->data.u.str.data;
+		var->data.u.str.head = 0;
 		memcpy(var->data.u.str.area, smp->data.u.str.area,
 		       var->data.u.str.data);
 		break;
@@ -773,6 +775,7 @@ int var_set(const struct var_desc *desc, struct sample *smp, uint flags)
 		}
 		var->data.u.meth.str.data = smp->data.u.meth.str.data;
 		var->data.u.meth.str.size = smp->data.u.meth.str.data;
+		var->data.u.meth.str.head = 0;
 		memcpy(var->data.u.meth.str.area, smp->data.u.meth.str.area,
 		       var->data.u.meth.str.data);
 		break;
@@ -984,7 +987,11 @@ static int var_to_smp(struct vars *vars, uint64_t name_hash, struct sample *smp,
 		smp->data = var->data;
 
 	/* Copy sample. */
-	smp_dup(smp);
+	if (!smp_dup(smp)) {
+		smp->data.type = SMP_T_ANY;
+		vars_rdunlock(vars);
+		return 0;
+	}
 
 	vars_rdunlock(vars);
 	return 1;
