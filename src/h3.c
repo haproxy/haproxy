@@ -3108,8 +3108,12 @@ static int h3_resp_trailers_send(struct qcs *qcs, struct htx *htx, char *fin)
 
 	hdr = 0;
 
-	/* Skip the trailers because the corresponding conf option was set */
-	if (qcs->qcc->proxy->options & PR_O_HTTP_DROP_RES_TRLS)
+	/* Skip the trailers because the corresponding conf option was set. On
+	 * the frontend side, these are response trailers. On the backend side,
+	 * these are request trailers.
+	 */
+	if ((!(qcs->qcc->flags & QC_CF_IS_BACK) && (qcs->qcc->proxy->options & PR_O_HTTP_DROP_RES_TRLS)) ||
+	    ((qcs->qcc->flags & QC_CF_IS_BACK) && (qcs->qcc->proxy->options & PR_O_HTTP_DROP_REQ_TRLS)))
 		goto skip_trailers;
 
 	for (blk = htx_get_head_blk(htx); blk; blk = htx_get_next_blk(htx, blk)) {
