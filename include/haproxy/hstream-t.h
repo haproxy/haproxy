@@ -26,6 +26,9 @@ struct hstream {
 	int res_wait;                /* time to wait before replying in ms */
 	int res_time;
 	enum http_meth_t req_meth;
+	ullong accept_ns;            /* date the stream was created */
+	ullong req_eom_ns;           /* date the request was fully received */
+	ullong wait_ns;              /* date the response delay started */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */
