@@ -4319,11 +4319,15 @@ static size_t fcgi_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 
 
 		/* Check if length of the body is known or if the message is
-		 * full. Otherwise, the request is invalid.
+		 * full. Otherwise, the request is invalid. The message is full
+		 * if the end of the message was reached or if the trailers were
+		 * received. In this last case, the EOM flag may be received
+		 * later, on a NOOP block.
 		 */
 		sl = http_get_stline(htx);
 		blk = htx_get_tail_blk(htx);
-		if (!sl || (!(sl->flags & HTX_SL_F_CLEN) && !(blk->flags & HTX_BLK_FL_EOM))) {
+		if (!sl || (!(sl->flags & HTX_SL_F_CLEN) &&
+			    !(blk->flags & HTX_BLK_FL_EOM) && htx_get_blk_type(blk) != HTX_BLK_EOT)) {
 			htx->flags |= HTX_FL_PARSING_ERROR;
 			fcgi_strm_error(fstrm);
 			goto done;
