@@ -67,6 +67,7 @@ struct buffer *htx_copy_to_large_buffer(struct buffer *dst, struct buffer *src);
 #define HTX_XFER_PARTIAL_HDRS_COPY 0x00000002 /* Allow partial copy of headers and trailers part */
 #define HTX_XFER_HDRS_ONLY         0x00000004 /* Only Transfer header blocks (start-line, header and EOH) */
 #define HTX_XFER_NO_METADATA       0x00000008 /* <count> don't include meta-data, only payload */
+#define HTX_XFER_KEEP_FIRST        0x00000010 /* Preserve the first block of <src> (htx->first) in <dst> */
 
 size_t htx_xfer(struct htx *dst, struct htx *src, size_t count, unsigned int flags);
 
