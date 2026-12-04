@@ -726,12 +726,12 @@ static int hstream_build_http_resp(struct hstream *hs)
 		goto err;
 
 	trash.data = end - trash.area;
-	if (!chunk_strcat(&trash, ((hs->flags & HS_ST_OPT_NO_CACHE) ? ", cache=0" : ", cache=1"))) {
+	if (!chunk_strcat(&trash, ((hs->flags & HS_ST_OPT_NO_CACHE) ? ", cache=0," : ", cache=1,"))) {
 		TRACE_ERROR("could not build x-rsp HTX header", HS_EV_HSTRM_RESP, hs);
 	    goto err;
 	}
 
-	if ((hs->flags & HS_ST_OPT_CHUNK_RES) && !chunk_strcat(&trash, ", chunked,")) {
+	if ((hs->flags & HS_ST_OPT_CHUNK_RES) && !chunk_strcat(&trash, " chunked,")) {
 		TRACE_ERROR("could not build x-rsp HTX header", HS_EV_HSTRM_RESP, hs);
 	    goto err;
 	}

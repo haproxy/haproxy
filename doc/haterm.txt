@@ -143,7 +143,7 @@ Apart from the help page, the 100-continue and the 400/408 error responses,
 each response carries two informational headers:
 
     X-req: time=<req-time> us
-    X-rsp: id=dummy, code=<code>, cache=<0|1>[, chunked,] size=<size>,
+    X-rsp: id=dummy, code=<code>, cache=<0|1>,[ chunked,] size=<size>,
            time=<wait> us (<real-wait> real)
 
 <req-time> is the time in microseconds from the creation of the stream, once
