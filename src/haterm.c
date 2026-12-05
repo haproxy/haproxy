@@ -64,13 +64,17 @@ const char *HTTP_HELP =
         " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
         " - /?X=<permille>    share in 1/1000 of the requests waiting T instead of t.\n"
         "                     E.g. /?t=5&T=500&X=10 for 1% of the requests at 500 ms\n"
-        " - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential,\n"
-        "                     2 lognormal.\n"
+        " - /?d=<form>        spread the response wait as a mean: 0 fixed,\n"
+        "                     1 exponential, 2 lognormal. The wait results\n"
+        "                     from t, T, W or l.\n"
         "                     E.g. /?t=100&d=1\n"
         " - /?W=<ms>:<weight>[:<ms>:<weight>...]\n"
         "                     wait one of the <ms> times, chosen following the\n"
         "                     weights, instead of t.\n"
         "                     E.g. /?W=1:90:50:9:500:1\n"
+        " - /?l=<us>          wait <us> microseconds more for each other request\n"
+        "                     in progress, all threads together.\n"
+        "                     E.g. /?t=5&l=200\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
@@ -97,6 +101,8 @@ const char *HTTP_HELP =
 #define HS_COMMON_RESPONSE_LINE_SZ 50
 static char common_response[RESPSIZE];
 static char common_chunk_resp[RESPSIZE];
+/* number of haterm streams in progress, all threads together (?l=) */
+static unsigned int hs_active_streams;
 static char *random_resp;
 static int random_resp_len = RESPSIZE;
 
@@ -313,6 +319,7 @@ void hstream_release_buf(struct hstream *hs, struct buffer *bptr)
 /* Release <hs> haterm stream */
 void hstream_free(struct hstream *hs)
 {
+	_HA_ATOMIC_DEC(&hs_active_streams);
 	sc_destroy(hs->sc);
 	hstream_release_buf(hs, &hs->res);
 	hstream_release_buf(hs, &hs->req);
@@ -1098,7 +1105,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *p = istptr(uri);
 	char *end = p + istlen(uri);
 	long result, mult;
-	long slow_wait = 0, slow_share = 0, dist = 0, etag_seed = 0;
+	long slow_wait = 0, slow_share = 0, dist = 0, etag_seed = 0, load_us = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -1226,6 +1233,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					next = (char *)stop;
 					break;
 				}
+				case 'l':
+					load_us = result << mult;
+					break;
 				}
 				arg = next;
 			}
@@ -1243,6 +1253,19 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	if (slow_share > 0) {
 		if (statistical_prng_range(1000) < slow_share)
 			hs->res_wait = MS_TO_TICKS(slow_wait);
+	}
+
+	/* <load_us> microseconds more for each other haterm stream in progress,
+	 * to behave like a server which slows down under load.
+	 */
+	if (load_us > 0) {
+		ullong ms = tick_isset(hs->res_wait) ? TICKS_TO_MS(hs->res_wait) : 0;
+		unsigned int others = HA_ATOMIC_LOAD(&hs_active_streams) - 1;
+
+		ms += ((ullong)load_us * others + 500) / 1000;
+		if (ms > INT_MAX)
+			ms = INT_MAX;
+		hs->res_wait = MS_TO_TICKS(ms);
 	}
 
 	/* the chosen time may then be spread following a distribution */
@@ -1588,6 +1611,7 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	t->process = process_hstream;
 	t->context = hs;
 	t->expire = TICK_ETERNITY;
+	_HA_ATOMIC_INC(&hs_active_streams);
 	task_wakeup(hs->task, TASK_WOKEN_INIT);
 
 	TRACE_LEAVE(HS_EV_HSTRM_NEW, hs);

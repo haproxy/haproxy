@@ -133,8 +133,9 @@ HATerm:
      - /?T=<time>        wait <time> milliseconds for the share set by X.
      - /?X=<permille>    share in 1/1000 of the requests waiting T instead of t.
                          E.g. /?t=5&T=500&X=10 for 1% of the requests at 500 ms
-     - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential,
-                         2 lognormal.
+     - /?d=<form>        spread the response wait as a mean: 0 fixed,
+                         1 exponential, 2 lognormal. The wait results
+                         from t, T, W or l.
                          E.g. /?t=100&d=1
      - /?k=<enable>      Enable transfer encoding chunked with only one chunk
                          if >0.
