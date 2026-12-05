@@ -9,6 +9,7 @@
 #include <haproxy/hstream-t.h>
 #include <haproxy/http_htx.h>
 #include <haproxy/http.h>
+#include <haproxy/intops.h>
 #include <haproxy/istbuf.h>
 #include <haproxy/pipe.h>
 #include <haproxy/pool.h>
@@ -66,6 +67,10 @@ const char *HTTP_HELP =
         " - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential,\n"
         "                     2 lognormal.\n"
         "                     E.g. /?t=100&d=1\n"
+        " - /?W=<ms>:<weight>[:<ms>:<weight>...]\n"
+        "                     wait one of the <ms> times, chosen following the\n"
+        "                     weights, instead of t.\n"
+        "                     E.g. /?W=1:90:50:9:500:1\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
@@ -1024,6 +1029,66 @@ static int hstream_spread_wait(int wait, long dist)
 	return ret;
 }
 
+/* Highest weight of an entry of the "W" list, so that the sum of the weights
+ * of a list as long as a buffer, times a 32-bit random value, fits in 64 bits.
+ */
+#define HS_MAX_WEIGHT 1000000
+
+/* Reads one "<ms>:<weight>" pair of the "W" list at <*q> without going past
+ * <end>, and moves <*q> after it and after the ':' which follows, if any. The
+ * weight is capped to HS_MAX_WEIGHT. Returns 1 if a pair was read, 0 if not.
+ */
+static int hstream_read_wpair(const char **q, const char *end, ullong *ms, ullong *weight)
+{
+	const char *start = *q;
+
+	*ms = read_uint64(q, end);
+	if (*q == start || *q >= end || **q != ':')
+		return 0;
+	(*q)++;
+
+	start = *q;
+	*weight = read_uint64(q, end);
+	if (*q == start)
+		return 0;
+	if (*weight > HS_MAX_WEIGHT)
+		*weight = HS_MAX_WEIGHT;
+
+	if (*q < end && **q == ':')
+		(*q)++;
+	return 1;
+}
+
+/* Picks a time from the "W" list <p> made of "<ms>:<weight>" pairs separated
+ * by ':', ending at <end> or at the first character which does not belong to
+ * it. Each time is chosen with a probability proportional to its weight.
+ * <*stop> is set after the list. Returns the time in milliseconds, or -1 if
+ * the list is empty or all its weights are 0.
+ */
+static long hstream_weighted_wait(const char *p, const char *end, const char **stop)
+{
+	const char *q;
+	ullong total = 0, acc = 0, draw, ms, weight;
+
+	/* first pass: sum the weights and find the end of the list */
+	q = p;
+	while (hstream_read_wpair(&q, end, &ms, &weight))
+		total += weight;
+	*stop = q;
+	if (!total)
+		return -1;
+
+	/* second pass: pick the time whose share of the weights holds the draw */
+	draw = ((ullong)statistical_prng() * total) >> 32;
+	q = p;
+	while (hstream_read_wpair(&q, end, &ms, &weight)) {
+		acc += weight;
+		if (draw < acc)
+			return (ms > INT_MAX) ? INT_MAX : ms;
+	}
+	return -1;
+}
+
 /* Parse <hs> haterm stream <uri> URI. This has as side effect to initialize
  * some <hs> members.
  */
@@ -1061,7 +1126,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 			use_rand = 0;
 			next = NULL;
 			result = strtol(arg + 2, &next, 0);
-			if (next > arg + 2) {
+			if (next > arg + 2 || *arg == 'W' || *arg == 'Q') {
 				mult = 0;
 				do {
 					if (*next == 'k' || *next == 'K')
@@ -1152,6 +1217,15 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 'B':
 					hs->req_maxbody = (long long)result << mult;
 					break;
+				case 'W': {
+					const char *stop;
+					long ms = hstream_weighted_wait(arg + 2, end, &stop);
+
+					if (ms >= 0)
+						hs->res_wait = MS_TO_TICKS(ms);
+					next = (char *)stop;
+					break;
+				}
 				}
 				arg = next;
 			}
