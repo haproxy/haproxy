@@ -76,8 +76,11 @@ static char *random_resp;
 static int random_resp_len = RESPSIZE;
 
 #if defined(USE_LINUX_SPLICE)
-struct pipe *master_pipe = NULL;
-size_t master_pipesize = 0;
+/* each thread has its own one, so that they do not wait for each other */
+static THREAD_LOCAL struct pipe *master_pipe = NULL;
+static THREAD_LOCAL size_t master_pipesize = 0;
+
+static void hstream_setup_master_pipe(void);
 #endif
 
 static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigned long long len);
@@ -319,6 +322,7 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	size_t len;
 	unsigned int nego_flags = NEGO_FF_FL_NONE;
 	struct sedesc *sd = hs->sc->sedesc;
+	int may_splice;
 	int ret = 0;
 
 	/* First try to resume FF */
@@ -326,16 +330,31 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 		ret = CALL_MUX_WITH_RET(conn->mux, resume_fastfwd(hs->sc, 0));
 		if (ret > 0)
 			sd->iobuf.flags &= ~IOBUF_FL_FF_BLOCKED;
+
+		if (se_have_ff_data(sd)) {
+			/* The master pipe always starts at offset 0, so do not
+			 * start another splice before the pipe is drained.
+			 */
+			conn->mux->subscribe(hs->sc, SUB_RETRY_SEND, &hs->sc->wait_event);
+			goto out;
+		}
 	}
 
 	nego_flags |= NEGO_FF_FL_EXACT_SIZE;
+	may_splice = 0;
 #if defined(USE_LINUX_SPLICE)
-	if ((global.tune.options & GTUNE_USE_SPLICE) &&
-	    master_pipe &&
-	    !(sd->iobuf.flags & IOBUF_FL_NO_SPLICING) &&
-	    !(hs->flags & HS_ST_OPT_NO_SPLICING))
-		nego_flags |= NEGO_FF_FL_MAY_SPLICE;
+	if (!(hs->flags & (HS_ST_OPT_NO_SPLICING|HS_ST_OPT_RANDOM_RES)))
+		hstream_setup_master_pipe();
+	may_splice = ((global.tune.options & GTUNE_USE_SPLICE) && master_pipe &&
+	              !(hs->flags & (HS_ST_OPT_NO_SPLICING|HS_ST_OPT_RANDOM_RES)));
 #endif
+	/* The master pipe starts with a full line, hence it may only be used
+	 * between two lines.
+	 */
+	if (may_splice && !(sd->iobuf.flags & IOBUF_FL_NO_SPLICING) &&
+	    !((hs->req_size - hs->to_write) % HS_COMMON_RESPONSE_LINE_SZ))
+		nego_flags |= NEGO_FF_FL_MAY_SPLICE;
+
 	len = se_nego_ff(sd, &BUF_NULL, hs->to_write, nego_flags);
 	if (sd->iobuf.flags & IOBUF_FL_NO_FF) {
 		TRACE_DEVEL("Fast-forwarding not supported by endpoint, disable it", HS_EV_HSTRM_RESP, hs);
@@ -347,10 +366,12 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	}
 
 #if defined(USE_LINUX_SPLICE)
-	if (sd->iobuf.pipe) {
+	if (sd->iobuf.pipe && (nego_flags & NEGO_FF_FL_MAY_SPLICE)) {
 		BUG_ON(master_pipesize == 0 || master_pipe == NULL);
 		if (len > master_pipesize)
 			len = master_pipesize;
+		if (len < hs->to_write)
+			len -= len % HS_COMMON_RESPONSE_LINE_SZ;
 		ret = tee(master_pipe->cons, sd->iobuf.pipe->prod, len, SPLICE_F_NONBLOCK);
 		if (ret > 0) {
 			sd->iobuf.pipe->data += ret;
@@ -568,6 +589,15 @@ static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigne
 	data_ptr = buffer + offset;
 	if (len > (unsigned long long)(buffer_len - offset))
 		len = (unsigned long long)(buffer_len - offset);
+
+	/* Stop at the end of a line if this is not the end of the response, so
+	 * that the next data may be spliced.
+	 */
+	if (!(hs->flags & HS_ST_OPT_RANDOM_RES) && len < hs->to_write) {
+		offset = (offset + len) % modulo;
+		if (len > offset)
+			len -= offset;
+	}
 
 	ret = b_putist(sd->iobuf.buf, ist2(data_ptr, len));
 	if (!ret)
@@ -1264,6 +1294,21 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	return NULL;
 }
 
+/* Fill the <len> bytes of <buf> with lines of the common response. */
+static void hstream_fill_response(char *buf, size_t len)
+{
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		if (i % HS_COMMON_RESPONSE_LINE_SZ == HS_COMMON_RESPONSE_LINE_SZ - 1)
+			buf[i] = '\n';
+		else if (i % 10 == 0)
+			buf[i] = '.';
+		else
+			buf[i] = '0' + i % 10;
+	}
+}
+
 /* Build the response buffers.
  * Return 1 if succeeded, -1 if failed.
  */
@@ -1271,14 +1316,7 @@ static int hstream_build_responses(void)
 {
 	int i;
 
-	for (i = 0; i < sizeof(common_response); i++) {
-		if (i % HS_COMMON_RESPONSE_LINE_SZ == HS_COMMON_RESPONSE_LINE_SZ - 1)
-			common_response[i] = '\n';
-		else if (i % 10 == 0)
-			common_response[i] = '.';
-		else
-			common_response[i] = '0' + i % 10;
-	}
+	hstream_fill_response(common_response, sizeof(common_response));
 
 	/* original haterm chunk mode responses are made of 1-byte chunks
 	 * but the haproxy muxes do not support this. At this time
@@ -1301,68 +1339,86 @@ static int hstream_build_responses(void)
 }
 
 #if defined(USE_LINUX_SPLICE)
-static void hstream_init_splicing(void)
-{
-	struct proxy *px;
-	unsigned int pipesize = 65536;
-	int haterm_used = 0;
+/* The master pipe is taken from the pool of pipes on first use: the pool
+ * limits are only set when the threads start, which is after the per-thread
+ * initialisation. It is filled with the response pattern, which is copied into
+ * the per-stream pipes with tee().
+ */
+static THREAD_LOCAL int master_pipe_failed;
 
+static void hstream_setup_master_pipe(void)
+{
+	struct pipe *p;
+	unsigned int pipesize = 65536;
+	char *data;
+	int total, ret;
+
+	if (master_pipe || master_pipe_failed)
+		return;
 	if (!(global.tune.options & GTUNE_USE_SPLICE) || !global.maxpipes)
 		return;
 
-	list_for_each_entry(px, &main_proxies, el) {
-		if ((px->cap & PR_CAP_FE) && !(px->flags & PR_FL_DISABLED) && px->stream_new_from_sc == hstream_new) {
-			haterm_used = 1;
-			break;
-		}
-	}
-	if (!haterm_used)
+	p = get_pipe();
+	if (!p)
 		return;
 
 	if (global.tune.pipesize)
 		pipesize = global.tune.pipesize;
 
-	master_pipe = get_pipe();
-	if (master_pipe) {
-		struct iovec v = { .iov_base = common_response,
-				   .iov_len = sizeof(common_response) };
-		int total, ret;
-
 #ifdef F_SETPIPE_SZ
-                fcntl(master_pipe->cons, F_SETPIPE_SZ, pipesize * 5 / 4);
+	fcntl(p->cons, F_SETPIPE_SZ, pipesize * 5 / 4);
 #endif
-		total = ret = 0;
-		do {
-			ret = vmsplice(master_pipe->prod, &v, 1, SPLICE_F_NONBLOCK);
-			if (ret > 0)
-				total += ret;
-		} while (ret > 0 && total < pipesize);
-		master_pipesize = total;
+	/* never wait for room in the pipe */
+	fcntl(p->prod, F_SETFL, O_NONBLOCK);
 
-		if (master_pipesize < pipesize) {
-			if (master_pipesize < 60*1024) {
-				/* Older kernels were limited to around 60-61 kB */
-				ha_warning("Failed to vmsplice haterm master pipe after %lu bytes, splicing disabled for haterm\n", (ulong)master_pipesize);
-				put_pipe(master_pipe);
-				master_pipe = NULL;
-				master_pipesize = 0;
-			}
-			else
-				ha_warning("Splicing in haterm is limited to %lu bytes\n", (ulong)master_pipesize);
-		}
+	/* The pattern is copied with write() and not vmsplice(), which the
+	 * default seccomp profiles of the containers refuse. The pages of the
+	 * pipe are filled one after the other, so the pattern has no gap.
+	 */
+	data = malloc(pipesize);
+	if (!data) {
+		put_pipe(p);
+		master_pipe_failed = 1;
+		if (!tid)
+			ha_warning("Not enough memory for the haterm master pipe, splicing disabled for haterm\n");
+		return;
 	}
-	else
-		ha_warning("Unable to allocate haterm master pipe for splicing, splicing disabled for haterm\n");
+
+	hstream_fill_response(data, pipesize);
+	total = ret = 0;
+	do {
+		ret = write(p->prod, data + total, pipesize - total);
+		if (ret > 0)
+			total += ret;
+	} while (ret > 0 && total < pipesize);
+	free(data);
+
+	if (total < 60*1024) {
+		/* Older kernels were limited to around 60-61 kB */
+		kill_pipe(p);
+		master_pipe_failed = 1;
+		if (!tid)
+			ha_warning("Failed to fill haterm master pipe after %lu bytes, splicing disabled for haterm\n", (ulong)total);
+		return;
+	}
+
+	master_pipe = p;
+	master_pipesize = total;
+	if (master_pipesize < pipesize) {
+		if (!tid)
+			ha_warning("Splicing in haterm is limited to %lu bytes\n", (ulong)master_pipesize);
+	}
 }
 
 static void hstream_deinit(void)
 {
 	if (master_pipe)
-		put_pipe(master_pipe);
+		kill_pipe(master_pipe);
+	master_pipe = NULL;
+	master_pipesize = 0;
 }
 
-REGISTER_POST_DEINIT(hstream_deinit);
-INITCALL0(STG_INIT_2, hstream_init_splicing);
+REGISTER_PER_THREAD_DEINIT(hstream_deinit);
 #endif
 
 REGISTER_POST_CHECK(hstream_build_responses);
