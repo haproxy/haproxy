@@ -56,6 +56,9 @@ const char *HTTP_HELP =
         "                     E.g. /?K=1\n"
         " - /?t=<time>        wait <time> milliseconds before responding.\n"
         "                     E.g. /?t=500\n"
+        " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
+        " - /?X=<permille>    share in 1/1000 of the requests waiting T instead of t.\n"
+        "                     E.g. /?t=5&T=500&X=10 for 1% of the requests at 500 ms\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
@@ -863,6 +866,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *p = istptr(uri);
 	char *end = p + istlen(uri);
 	long result, mult;
+	long slow_wait = 0, slow_share = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -920,6 +924,12 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 't':
 					hs->res_wait = MS_TO_TICKS(result << mult);
 					break;
+				case 'T':
+					slow_wait = result << mult;
+					break;
+				case 'X':
+					slow_share = result << mult;
+					break;
 				case 'c':
 					if (result < 1)
 						hs->flags |= HS_ST_OPT_NO_CACHE;
@@ -965,6 +975,14 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 			else
 				break;
 		}
+	}
+
+	/* <slow_share> requests out of 1000 wait <slow_wait> milliseconds
+	 * instead of the time set by "t".
+	 */
+	if (slow_share > 0) {
+		if (statistical_prng_range(1000) < slow_share)
+			hs->res_wait = MS_TO_TICKS(slow_wait);
 	}
 
 	hs->to_write = hs->req_size;
