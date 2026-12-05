@@ -101,6 +101,8 @@ const char *HTTP_HELP =
         " - /?P=<time>        pause <time> milliseconds after responding (delays\n"
         "                     the close and the next request of the connection).\n"
         "                     E.g. /?P=100\n"
+        " - /?b=<bodylen>     <0: send content-length; 0: don't; >0: send this value.\n"
+        "                     E.g. /?b=0   /?b=100k\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
         " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
@@ -930,7 +932,7 @@ static int hstream_build_http_resp(struct hstream *hs)
 	int ret = 0;
 	struct buffer *buf;
 	struct htx *htx;
-	unsigned int flags = HTX_SL_F_IS_RESP | HTX_SL_F_XFER_LEN | (!(hs->flags & HS_ST_OPT_CHUNK_RES) ?  HTX_SL_F_CLEN : 0);
+	unsigned int flags = HTX_SL_F_IS_RESP | HTX_SL_F_XFER_LEN | ((!(hs->flags & HS_ST_OPT_CHUNK_RES) && hs->adv_len) ?  HTX_SL_F_CLEN : 0);
 	struct htx_sl *sl;
 	ullong wait_us;
 	char *end;
@@ -972,8 +974,11 @@ static int hstream_build_http_resp(struct hstream *hs)
 		}
 	}
 
-	if (!(hs->flags & HS_ST_OPT_CHUNK_RES) && (hs->ka & 1)) {
-		char *end = ultoa_o(hs->req_size, trash.area, trash.size);
+	/* ?b=: <0 announces the real length, 0 none, and >0 this value, even
+	 * if it is wrong.
+	 */
+	if (!(hs->flags & HS_ST_OPT_CHUNK_RES) && hs->adv_len) {
+		char *end = ultoa_o((hs->adv_len > 0) ? hs->adv_len : hs->req_size, trash.area, trash.size);
 		if (!htx_add_header(htx, ist("Content-Length"), ist2(trash.area, end - trash.area))) {
 			TRACE_ERROR("could not add content-length HTX header", HS_EV_HSTRM_RESP, hs);
 			goto err;
@@ -1435,6 +1440,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					result <<= mult;
 					hs->pause_after = (result > 0 && result < INT_MAX) ? result : 0;
 					break;
+				case 'b':
+					hs->adv_len = (long long)result << mult;
+					break;
 				}
 				arg = next;
 			}
@@ -1563,12 +1571,17 @@ static inline int hstream_must_drain(struct hstream *hs)
 	return ret;
 }
 
+/* Returns 1 if the response may be fast-forwarded. A response whose length is
+ * not announced (?b=0) may not: the H1 mux then uses chunked encoding and
+ * needs the EOM from HTX to emit the last chunk.
+ */
 static inline int hstream_is_fastfwd_supported(struct hstream *hs)
 {
 	return (!(global.tune.no_zero_copy_fwd & NO_ZERO_COPY_FWD) &&
 		sc_ep_test(hs->sc, SE_FL_MAY_FASTFWD_CONS) &&
 		!(hs->sc->sedesc->iobuf.flags & IOBUF_FL_NO_FF) &&
-		!(hs->flags & HS_ST_OPT_CHUNK_RES) && !hs->piece_size && hs->to_write);
+		!(hs->flags & HS_ST_OPT_CHUNK_RES) && !hs->piece_size &&
+		hs->adv_len && hs->to_write);
 }
 
 /* Returns 1 if the response must now be aborted (?a=): its headers and the
@@ -1863,6 +1876,7 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->next_piece = TICK_ETERNITY;
 	hs->pause_after = 0;
 	hs->pause_exp = TICK_ETERNITY;
+	hs->adv_len = -1;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);

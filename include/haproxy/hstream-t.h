@@ -37,6 +37,7 @@ struct hstream {
 	int next_piece;              /* date of the next piece (?p=), or TICK_ETERNITY */
 	int pause_after;             /* time to wait in ms after the response (?P=) */
 	int pause_exp;               /* end of this pause, or TICK_ETERNITY */
+	long long adv_len;           /* content-length to announce (?b=): <0 real one, 0 none, >0 this value */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */
