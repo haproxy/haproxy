@@ -33,6 +33,8 @@ struct hstream {
 	long long req_maxbody;       /* request body bytes to receive before responding (?B=), -1 = all */
 	ullong body_rcvd;            /* request body bytes received so far */
 	ullong body_added;           /* response payload bytes already added so far */
+	unsigned int piece_size;     /* payload bytes per piece (?p=), 0 if no limit */
+	int next_piece;              /* date of the next piece (?p=), or TICK_ETERNITY */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */

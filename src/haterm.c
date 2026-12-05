@@ -94,6 +94,10 @@ const char *HTTP_HELP =
         "                     in progress, all threads together.\n"
         "                     E.g. /?t=5&l=200\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
+        " - /?p=<size>        Make pieces no larger than this if >0, with a pause of\n"
+        "                     0 to 15 ms between them (disable fast-forward and\n"
+        "                     splicing).\n"
+        "                     E.g. /?s=64k&p=1k\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
         " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
@@ -672,12 +676,17 @@ static int hstream_htx_buf_snd(struct connection *conn, struct hstream *hs)
 	 * to send (HS_ST_HTTP_EOM_SENT flag set).
 	 */
 	if (!htx_is_empty(htxbuf(&hs->res))) {
+		sc_ep_report_blocked_send(sc, nret > 0);
 		TRACE_DEVEL("data not fully sent, wait", HS_EV_HSTRM_SEND, hs);
 		conn->mux->subscribe(sc, SUB_RETRY_SEND, &sc->wait_event);
 	}
-	else if (!(hs->flags & HS_ST_HTTP_EOM_SENT)) {
-		TRACE_STATE("waking up task", HS_EV_HSTRM_IO_CB, hs);
-		task_wakeup(hs->task, TASK_WOKEN_IO);
+	else {
+		if (nret > 0)
+			sc_ep_report_send_activity(sc);
+		if (!(hs->flags & HS_ST_HTTP_EOM_SENT)) {
+			TRACE_STATE("waking up task", HS_EV_HSTRM_IO_CB, hs);
+			task_wakeup(hs->task, TASK_WOKEN_IO);
+		}
 	}
 
 	ret = 1;
@@ -886,6 +895,30 @@ static size_t hstream_add_htx_data(struct hstream *hs, struct htx *htx, unsigned
 	return ret;
 }
 
+/* Returns the amount of payload to add now: all the remaining one, or at most
+ * one piece with ?p=.
+ */
+static inline unsigned long long hstream_piece_len(const struct hstream *hs)
+{
+	if (hs->piece_size && hs->piece_size < hs->to_write)
+		return hs->piece_size;
+	return hs->to_write;
+}
+
+/* With ?p=, after a piece of payload was added, the next one is delayed by 0 to
+ * 15 milliseconds as with httpterm.
+ */
+static inline void hstream_piece_added(struct hstream *hs)
+{
+	unsigned int pause;
+
+	if (!hs->piece_size || !hs->to_write)
+		return;
+	pause = statistical_prng() >> 28;
+	if (pause)
+		hs->next_piece = tick_add(now_ms, MS_TO_TICKS(pause));
+}
+
 /* Build the HTTP response with eventually some BODY data depending on ->to_write
  * value. Return 1 if succeeded, 0 if not.
  */
@@ -1075,8 +1108,10 @@ static int hstream_build_http_resp(struct hstream *hs)
 		goto err;
 	}
 
-	if (hs->to_write > 0)
-		hs->to_write -= hstream_add_htx_data(hs, htx, hs->to_write);
+	if (hs->to_write > 0) {
+		hs->to_write -= hstream_add_htx_data(hs, htx, hstream_piece_len(hs));
+		hstream_piece_added(hs);
+	}
 	if (hs->to_write <= 0 && !(hs->flags & HS_ST_OPT_ABORT)) {
 		htx_set_eom(htx);
 		hs->flags |= HS_ST_HTTP_EOM_SENT;
@@ -1389,6 +1424,10 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 'G':
 					abort_conn = (result > 0);
 					break;
+				case 'p':
+					result <<= mult;
+					hs->piece_size = (result > 0) ? result : 0;
+					break;
 				}
 				arg = next;
 			}
@@ -1522,7 +1561,7 @@ static inline int hstream_is_fastfwd_supported(struct hstream *hs)
 	return (!(global.tune.no_zero_copy_fwd & NO_ZERO_COPY_FWD) &&
 		sc_ep_test(hs->sc, SE_FL_MAY_FASTFWD_CONS) &&
 		!(hs->sc->sedesc->iobuf.flags & IOBUF_FL_NO_FF) &&
-		!(hs->flags & HS_ST_OPT_CHUNK_RES) && hs->to_write);
+		!(hs->flags & HS_ST_OPT_CHUNK_RES) && !hs->piece_size && hs->to_write);
 }
 
 /* Returns 1 if the response must now be aborted (?a=): its headers and the
@@ -1670,6 +1709,17 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		if ((hs->flags & HS_ST_HTTP_EOM_SENT) && htx_is_empty(htxbuf(&hs->res)))
 			goto out;
 
+		/* ?p=: wait before adding the next piece of payload */
+		if (tick_isset(hs->next_piece)) {
+			if (!tick_is_expired(hs->next_piece, now_ms)) {
+				if (!htx_is_empty(htxbuf(&hs->res)))
+					goto flush_res_buf;
+				task_schedule(t, hs->next_piece);
+				goto leave;
+			}
+			hs->next_piece = TICK_ETERNITY;
+		}
+
 		buf = hstream_get_buf(hs, &hs->res);
 		if (!buf) {
 			TRACE_ERROR("could not allocate response buffer", HS_EV_HSTRM_RESP, hs);
@@ -1677,8 +1727,10 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		}
 
 		htx = htx_from_buf(buf);
-		if (hs->to_write > 0)
-			hs->to_write -= hstream_add_htx_data(hs, htx, hs->to_write);
+		if (hs->to_write > 0) {
+			hs->to_write -= hstream_add_htx_data(hs, htx, hstream_piece_len(hs));
+			hstream_piece_added(hs);
+		}
 		if (hs->to_write <= 0 && !(hs->flags & HS_ST_OPT_ABORT)) {
 			htx_set_eom(htx);
 			hs->flags |= HS_ST_HTTP_EOM_SENT;
@@ -1785,6 +1837,8 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->req_maxbody = -1;
 	hs->body_rcvd = 0;
 	hs->body_added = 0;
+	hs->piece_size = 0;
+	hs->next_piece = TICK_ETERNITY;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);
