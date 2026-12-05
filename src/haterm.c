@@ -68,6 +68,10 @@ const char *HTTP_HELP =
 
 /* Size in bytes of the prebuilts response buffers */
 #define RESPSIZE 16384
+/* Number of windows of response payload which may be sent in a row, before
+ * leaving the place to other tasks.
+ */
+#define HS_MAX_WINDOWS 8
 /* Number of bytes by body response line */
 #define HS_COMMON_RESPONSE_LINE_SZ 50
 static char common_response[RESPSIZE];
@@ -322,6 +326,7 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	size_t len;
 	unsigned int nego_flags = NEGO_FF_FL_NONE;
 	struct sedesc *sd = hs->sc->sedesc;
+	int windows = HS_MAX_WINDOWS;
 	int may_splice;
 	int ret = 0;
 
@@ -348,9 +353,11 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	may_splice = ((global.tune.options & GTUNE_USE_SPLICE) && master_pipe &&
 	              !(hs->flags & (HS_ST_OPT_NO_SPLICING|HS_ST_OPT_RANDOM_RES)));
 #endif
+ again:
 	/* The master pipe starts with a full line, hence it may only be used
 	 * between two lines.
 	 */
+	nego_flags &= ~NEGO_FF_FL_MAY_SPLICE;
 	if (may_splice && !(sd->iobuf.flags & IOBUF_FL_NO_SPLICING) &&
 	    !((hs->req_size - hs->to_write) % HS_COMMON_RESPONSE_LINE_SZ))
 		nego_flags |= NEGO_FF_FL_MAY_SPLICE;
@@ -401,6 +408,9 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 		conn->mux->subscribe(hs->sc, SUB_RETRY_SEND, &hs->sc->wait_event);
 	}
 	else if (!(hs->flags & HS_ST_HTTP_EOM_SENT)) {
+		/* everything was sent, there is room for more */
+		if (--windows && !(sd->iobuf.flags & (IOBUF_FL_FF_BLOCKED|IOBUF_FL_FF_WANT_ROOM)))
+			goto again;
 		TRACE_STATE("waking up task", HS_EV_HSTRM_IO_CB, hs);
 		task_wakeup(hs->task, TASK_WOKEN_IO);
 	}
@@ -565,7 +575,6 @@ err:
 static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigned long long len)
 {
 	size_t ret;
-	char *data_ptr;
 	unsigned int offset;
 	char *buffer;
 	size_t buffer_len;
@@ -585,21 +594,27 @@ static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigne
 		modulo = HS_COMMON_RESPONSE_LINE_SZ;
 	}
 
-	offset = (hs->req_size - hs->to_write) % modulo;
-	data_ptr = buffer + offset;
-	if (len > (unsigned long long)(buffer_len - offset))
-		len = (unsigned long long)(buffer_len - offset);
-
 	/* Stop at the end of a line if this is not the end of the response, so
 	 * that the next data may be spliced.
 	 */
 	if (!(hs->flags & HS_ST_OPT_RANDOM_RES) && len < hs->to_write) {
-		offset = (offset + len) % modulo;
+		offset = (hs->req_size - hs->to_write + len) % modulo;
 		if (len > offset)
 			len -= offset;
 	}
 
-	ret = b_putist(sd->iobuf.buf, ist2(data_ptr, len));
+	/* the pattern is repeated until there is no more room */
+	ret = 0;
+	while (ret < len) {
+		size_t blk, done;
+
+		offset = (hs->req_size - hs->to_write + ret) % modulo;
+		blk = MIN(len - ret, buffer_len - offset);
+		done = b_putist(sd->iobuf.buf, ist2(buffer + offset, blk));
+		ret += done;
+		if (done < blk)
+			break;
+	}
 	if (!ret)
 		TRACE_STATE("unable to fast-forward payload", HS_EV_HSTRM_ADD_DATA, hs);
 
