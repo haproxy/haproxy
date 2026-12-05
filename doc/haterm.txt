@@ -169,6 +169,8 @@ HATerm:
      - /?P=<time>        pause <time> milliseconds after responding (delays
                          the close and the next request of the connection).
                          E.g. /?P=100
+     - /?b=<bodylen>     <0: send content-length; 0: don't; >0: send this value.
+                         E.g. /?b=0   /?b=100k
      - /?R=<enable>      Enable sending random data if >0.
      - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI
                          seeded with <enable>.
@@ -206,6 +208,16 @@ a given number of requests, use "tune.h2.fe.max-total-streams" or
 The pauses of ?p= and ?P= are bounded by "timeout client", as the delay of
 ?t=: a longer one ends with a 408 error or an aborted response. Raise it with
 -F "timeout client <time>" if needed.
+
+With HTTP/3, ?a= resets the stream with RESET_STREAM, which discards the
+payload not yet sent or acknowledged, so the client may get less than <bytes>,
+and nothing at all with ?a=0.
+
+The H1 mux checks the announced length: with a wrong ?b= value, the client gets
+this content-length and the response is aborted (connection close) instead of a
+different amount of payload. Over HTTP/2 and HTTP/3, the header is forwarded as
+is and only the client can detect the mismatch. With ?b=0, HTTP/1.1 responses
+are sent chunked by the mux, HTTP/1.0 ones end with the close.
 
 The frontend counters are updated as for an HTTP proxy, so that "show stat" and
 the exporters report the requests, the responses per status class and the bytes
