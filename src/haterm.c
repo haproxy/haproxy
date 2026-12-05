@@ -51,6 +51,10 @@ const char *HTTP_HELP =
         "                     E.g. /?s=20k\n"
         " - /?r=<retcode>     present <retcode> as the HTTP return code.\n"
         "                     E.g. /?r=404\n"
+        " - /?Q=<code>:<weight>[:<code>:<weight>...]\n"
+        "                     present one of the <code> return codes, chosen\n"
+        "                     following the weights, instead of r.\n"
+        "                     E.g. /?Q=200:95:503:5\n"
         " - /?c=<cache>       set the return as not cacheable if <1.\n"
         "                     E.g. /?c=0\n"
         " - /?A=<req-after>   drain the request body after sending the response.\n"
@@ -1036,63 +1040,107 @@ static int hstream_spread_wait(int wait, long dist)
 	return ret;
 }
 
-/* Highest weight of an entry of the "W" list, so that the sum of the weights
- * of a list as long as a buffer, times a 32-bit random value, fits in 64 bits.
+/* Highest weight of an entry of the "W" list. The sum of the weights is
+ * checked in hstream_weighted_pick() so that a 32-bit random value times it
+ * fits in 64 bits.
  */
 #define HS_MAX_WEIGHT 1000000
 
-/* Reads one "<ms>:<weight>" pair of the "W" list at <*q> without going past
- * <end>, and moves <*q> after it and after the ':' which follows, if any. The
- * weight is capped to HS_MAX_WEIGHT. Returns 1 if a pair was read, 0 if not.
+/* Reads an unsigned value followed by an optional k, m or g multiplier at
+ * <*q>, without going past <end>, and moves <*q> after it. parse_size_ull()
+ * provides the overflow checks. Returns 1 if a value was read, 0 if not.
  */
-static int hstream_read_wpair(const char **q, const char *end, ullong *ms, ullong *weight)
+static int hstream_read_uint(const char **q, const char *end, ullong *value)
 {
-	const char *start = *q;
+	char buf[24];
+	const char *p = *q;
+	size_t len;
 
-	*ms = read_uint64(q, end);
-	if (*q == start || *q >= end || **q != ':')
+	while (p < end && ((*p >= '0' && *p <= '9') ||
+	                   *p == 'k' || *p == 'K' || *p == 'm' || *p == 'M' ||
+	                   *p == 'g' || *p == 'G'))
+		p++;
+
+	len = p - *q;
+	if (!len || len >= sizeof(buf))
 		return 0;
+
+	memcpy(buf, *q, len);
+	buf[len] = '\0';
+	if (parse_size_ull(buf, value))
+		return 0;
+
+	*q = p;
+	return 1;
+}
+
+/* Reads one "<value>:<weight>" pair of a weighted list ("W", "Q") at <*q>
+ * without going past <end>, and moves <*q> after it and after the ':' which
+ * follows, if any. The weight is capped to HS_MAX_WEIGHT. Returns 1 if a pair
+ * was read, 0 if not.
+ */
+static int hstream_read_wpair(const char **q, const char *end, ullong *value, ullong *weight)
+{
+	if (!hstream_read_uint(q, end, value) || *q >= end || **q != ':')
+		return 0;
+
 	(*q)++;
 
-	start = *q;
-	*weight = read_uint64(q, end);
-	if (*q == start)
+	if (!hstream_read_uint(q, end, weight))
 		return 0;
+
 	if (*weight > HS_MAX_WEIGHT)
 		*weight = HS_MAX_WEIGHT;
 
 	if (*q < end && **q == ':')
 		(*q)++;
+
 	return 1;
 }
 
-/* Picks a time from the "W" list <p> made of "<ms>:<weight>" pairs separated
- * by ':', ending at <end> or at the first character which does not belong to
- * it. Each time is chosen with a probability proportional to its weight.
- * <*stop> is set after the list. Returns the time in milliseconds, or -1 if
- * the list is empty or all its weights are 0.
+/* Skips the rest of the argument starting at <q>, up to the next delimiter or
+ * <end>, so that a malformed list does not prevent later arguments from being
+ * parsed.
  */
-static long hstream_weighted_wait(const char *p, const char *end, const char **stop)
+static const char *hstream_skip_arg(const char *q, const char *end)
+{
+	while (q < end && *q != '&' && *q != ';' && *q != '/' &&
+	       *q != '?' && *q != ',' && *q != ' ')
+		q++;
+
+	return q;
+}
+
+/* Picks a value from the weighted list <p> ("W", "Q") made of
+ * "<value>:<weight>" pairs separated by ':', ending at <end> or at the first
+ * character which does not belong to it. Each value is chosen with a
+ * probability proportional to its weight. <*stop> is set after the list.
+ * Returns the value capped to INT_MAX, or -1 if the list is empty or all its
+ * weights are 0.
+ */
+static long hstream_weighted_pick(const char *p, const char *end, const char **stop)
 {
 	const char *q;
-	ullong total = 0, acc = 0, draw, ms, weight;
+	ullong total = 0, acc = 0, draw, value, weight;
 
 	/* first pass: sum the weights and find the end of the list */
 	q = p;
-	while (hstream_read_wpair(&q, end, &ms, &weight))
+	while (hstream_read_wpair(&q, end, &value, &weight))
 		total += weight;
-	*stop = q;
-	if (!total)
+
+	*stop = hstream_skip_arg(q, end);
+	if (!total || total > UINT32_MAX)
 		return -1;
 
-	/* second pass: pick the time whose share of the weights holds the draw */
+	/* second pass: pick the value whose share of the weights holds the draw */
 	draw = ((ullong)statistical_prng() * total) >> 32;
 	q = p;
-	while (hstream_read_wpair(&q, end, &ms, &weight)) {
+	while (hstream_read_wpair(&q, end, &value, &weight)) {
 		acc += weight;
 		if (draw < acc)
-			return (ms > INT_MAX) ? INT_MAX : ms;
+			return (value > INT_MAX) ? INT_MAX : value;
 	}
+
 	return -1;
 }
 
@@ -1226,7 +1274,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					break;
 				case 'W': {
 					const char *stop;
-					long ms = hstream_weighted_wait(arg + 2, end, &stop);
+					long ms = hstream_weighted_pick(arg + 2, end, &stop);
 
 					if (ms >= 0)
 						hs->res_wait = MS_TO_TICKS(ms);
@@ -1236,6 +1284,15 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 'l':
 					load_us = result << mult;
 					break;
+				case 'Q': {
+					const char *stop;
+					long code = hstream_weighted_pick(arg + 2, end, &stop);
+
+					if (code >= 0)
+						hs->req_code = code;
+					next = (char *)stop;
+					break;
+				}
 				}
 				arg = next;
 			}
