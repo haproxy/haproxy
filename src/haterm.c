@@ -39,6 +39,7 @@ DECLARE_TYPED_POOL(pool_head_hstream, "hstream", struct hstream);
 #define HS_ST_HTTP_EOM_RCVD     0x1000 /* EOM received */
 #define HS_ST_HTTP_EOM_SENT     0x2000 /* EOM sent */
 #define HS_ST_OPT_ETAG          0x4000 /* send an ETag header (?e=1) */
+#define HS_ST_OPT_NO_VERBOSE    0x8000 /* no X-req and X-rsp headers (?v=0) */
 
 const char *HTTP_HELP =
 	"HAProxy's dummy HTTP server for benchmarks - version " HAPROXY_VERSION ".\n"
@@ -70,6 +71,7 @@ const char *HTTP_HELP =
         " - /?R=<enable>      Enable sending random data if >0.\n"
         " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
         "                     seeded with <enable>.\n"
+        " - /?v=<verbose>     Send the X-req and X-rsp headers if >0 (default).\n"
         "\n"
         "Note that those arguments may be cumulated on one line separated by a set of\n"
         "delimiters among [&?,;/] :\n"
@@ -832,6 +834,10 @@ static int hstream_build_http_resp(struct hstream *hs)
 		}
 	}
 
+	/* no X-req and X-rsp headers with ?v=0 */
+	if (hs->flags & HS_ST_OPT_NO_VERBOSE)
+		goto end_of_headers;
+
 	/* time from the stream creation to the end of the request, in
 	 * microseconds, or -1 if the request was not fully received yet
 	 * (e.g. its body is drained after the response with ?A=1).
@@ -935,6 +941,7 @@ static int hstream_build_http_resp(struct hstream *hs)
 		goto err;
 	}
 
+ end_of_headers:
 	if (!htx_add_endof(htx, HTX_BLK_EOH)) {
 		TRACE_ERROR("could not add EOH HTX", HS_EV_HSTRM_RESP, hs);
 		goto err;
@@ -1104,6 +1111,12 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 						hs->flags |= HS_ST_OPT_ETAG;
 					else
 						hs->flags &= ~HS_ST_OPT_ETAG;
+					break;
+				case 'v':
+					if (result < 1)
+						hs->flags |= HS_ST_OPT_NO_VERBOSE;
+					else
+						hs->flags &= ~HS_ST_OPT_NO_VERBOSE;
 					break;
 				}
 				arg = next;
