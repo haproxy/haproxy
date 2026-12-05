@@ -59,6 +59,8 @@ const char *HTTP_HELP =
         " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
         " - /?X=<permille>    share in 1/1000 of the requests waiting T instead of t.\n"
         "                     E.g. /?t=5&T=500&X=10 for 1% of the requests at 500 ms\n"
+        " - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential.\n"
+        "                     E.g. /?t=100&d=1\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
@@ -81,6 +83,46 @@ static char common_response[RESPSIZE];
 static char common_chunk_resp[RESPSIZE];
 static char *random_resp;
 static int random_resp_len = RESPSIZE;
+
+/* Response time multipliers for the exponential distribution ("d=1"): entry
+ * <i> is 1024 * -ln(1 - (i + 0.5) / 256), i.e. 1024 times the inverse of the
+ * cumulative distribution function of an exponential distribution of mean 1,
+ * taken in the middle of 256 slices. The mean of the table is about 1024.
+ */
+static const unsigned short hs_exp_tab[256] = {
+	    2,     6,    10,    14,    18,    22,    26,    30,
+	   35,    39,    43,    47,    51,    55,    60,    64,
+	   68,    73,    77,    81,    85,    90,    94,    99,
+	  103,   107,   112,   116,   121,   125,   130,   134,
+	  139,   144,   148,   153,   158,   162,   167,   172,
+	  176,   181,   186,   191,   196,   200,   205,   210,
+	  215,   220,   225,   230,   235,   240,   245,   250,
+	  255,   260,   266,   271,   276,   281,   287,   292,
+	  297,   303,   308,   313,   319,   324,   330,   335,
+	  341,   347,   352,   358,   364,   369,   375,   381,
+	  387,   392,   398,   404,   410,   416,   422,   428,
+	  434,   441,   447,   453,   459,   465,   472,   478,
+	  484,   491,   497,   504,   510,   517,   524,   530,
+	  537,   544,   551,   558,   565,   572,   579,   586,
+	  593,   600,   607,   614,   622,   629,   636,   644,
+	  651,   659,   667,   674,   682,   690,   698,   706,
+	  714,   722,   730,   738,   746,   755,   763,   772,
+	  780,   789,   797,   806,   815,   824,   833,   842,
+	  851,   860,   870,   879,   889,   898,   908,   917,
+	  927,   937,   947,   957,   968,   978,   988,   999,
+	 1010,  1020,  1031,  1042,  1054,  1065,  1076,  1088,
+	 1099,  1111,  1123,  1135,  1147,  1160,  1172,  1185,
+	 1197,  1210,  1224,  1237,  1250,  1264,  1278,  1292,
+	 1306,  1321,  1335,  1350,  1365,  1380,  1396,  1412,
+	 1428,  1444,  1460,  1477,  1494,  1512,  1529,  1547,
+	 1565,  1584,  1603,  1622,  1642,  1662,  1683,  1704,
+	 1725,  1747,  1769,  1792,  1815,  1839,  1863,  1888,
+	 1914,  1940,  1967,  1995,  2023,  2052,  2082,  2113,
+	 2145,  2179,  2213,  2248,  2285,  2322,  2362,  2403,
+	 2445,  2490,  2537,  2585,  2637,  2690,  2747,  2808,
+	 2872,  2940,  3013,  3092,  3177,  3270,  3373,  3487,
+	 3615,  3762,  3933,  4138,  4395,  4740,  5263,  6388,
+};
 
 #if defined(USE_LINUX_SPLICE)
 /* each thread has its own one, so that they do not wait for each other */
@@ -857,6 +899,29 @@ static int hstream_build_http_resp(struct hstream *hs)
 }
 
 
+/* Returns the time <wait> in milliseconds spread following the distribution
+ * <dist> set by the "d" argument, <wait> being its mean: 1 for exponential.
+ * Any other value returns <wait> unchanged.
+ */
+static int hstream_spread_wait(int wait, long dist)
+{
+	const unsigned short *tab;
+	ullong ret;
+
+	switch (dist) {
+	case 1:
+		tab = hs_exp_tab;
+		break;
+	default:
+		return wait;
+	}
+
+	ret = ((ullong)wait * tab[statistical_prng() >> 24] + 512) >> 10;
+	if (ret > INT_MAX)
+		ret = INT_MAX;
+	return ret;
+}
+
 /* Parse <hs> haterm stream <uri> URI. This has as side effect to initialize
  * some <hs> members.
  */
@@ -866,7 +931,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *p = istptr(uri);
 	char *end = p + istlen(uri);
 	long result, mult;
-	long slow_wait = 0, slow_share = 0;
+	long slow_wait = 0, slow_share = 0, dist = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -930,6 +995,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 'X':
 					slow_share = result << mult;
 					break;
+				case 'd':
+					dist = result << mult;
+					break;
 				case 'c':
 					if (result < 1)
 						hs->flags |= HS_ST_OPT_NO_CACHE;
@@ -984,6 +1052,10 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 		if (statistical_prng_range(1000) < slow_share)
 			hs->res_wait = MS_TO_TICKS(slow_wait);
 	}
+
+	/* the chosen time may then be spread following a distribution */
+	if (hs->res_wait > 0)
+		hs->res_wait = MS_TO_TICKS(hstream_spread_wait(TICKS_TO_MS(hs->res_wait), dist));
 
 	hs->to_write = hs->req_size;
 }
