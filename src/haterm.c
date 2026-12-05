@@ -59,7 +59,8 @@ const char *HTTP_HELP =
         " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
         " - /?X=<permille>    share in 1/1000 of the requests waiting T instead of t.\n"
         "                     E.g. /?t=5&T=500&X=10 for 1% of the requests at 500 ms\n"
-        " - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential.\n"
+        " - /?d=<form>        spread t or T as a mean: 0 fixed, 1 exponential,\n"
+        "                     2 lognormal.\n"
         "                     E.g. /?t=100&d=1\n"
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
@@ -122,6 +123,47 @@ static const unsigned short hs_exp_tab[256] = {
 	 2445,  2490,  2537,  2585,  2637,  2690,  2747,  2808,
 	 2872,  2940,  3013,  3092,  3177,  3270,  3373,  3487,
 	 3615,  3762,  3933,  4138,  4395,  4740,  5263,  6388,
+};
+
+/* Response time multipliers for the lognormal distribution ("d=2"): entry
+ * <i> is 1024 * exp(-0.5 + Q((i + 0.5) / 256)), where Q is the inverse of
+ * the cumulative distribution function of the standard normal distribution,
+ * i.e. a lognormal distribution of mean 1 with sigma=1, taken in the middle
+ * of 256 slices. The mean of the table is about 1024.
+ */
+static const unsigned short hs_lognormal_tab[256] = {
+	   35,    50,    60,    68,    76,    82,    88,    94,
+	   99,   104,   109,   114,   119,   123,   127,   132,
+	  136,   140,   144,   148,   152,   156,   160,   164,
+	  168,   172,   176,   180,   183,   187,   191,   195,
+	  198,   202,   206,   210,   213,   217,   221,   224,
+	  228,   232,   235,   239,   243,   247,   250,   254,
+	  258,   261,   265,   269,   273,   276,   280,   284,
+	  288,   291,   295,   299,   303,   307,   311,   314,
+	  318,   322,   326,   330,   334,   338,   342,   346,
+	  350,   354,   358,   362,   366,   371,   375,   379,
+	  383,   387,   392,   396,   400,   404,   409,   413,
+	  418,   422,   427,   431,   436,   440,   445,   449,
+	  454,   459,   463,   468,   473,   478,   483,   487,
+	  492,   497,   502,   507,   513,   518,   523,   528,
+	  533,   539,   544,   549,   555,   560,   566,   571,
+	  577,   583,   589,   594,   600,   606,   612,   618,
+	  624,   630,   636,   643,   649,   655,   662,   668,
+	  675,   682,   688,   695,   702,   709,   716,   723,
+	  731,   738,   745,   753,   760,   768,   776,   783,
+	  791,   799,   807,   816,   824,   833,   841,   850,
+	  859,   867,   877,   886,   895,   904,   914,   924,
+	  934,   944,   954,   964,   975,   985,   996,  1007,
+	 1018,  1030,  1041,  1053,  1065,  1077,  1089,  1102,
+	 1115,  1128,  1141,  1155,  1169,  1183,  1197,  1212,
+	 1227,  1242,  1258,  1274,  1290,  1307,  1324,  1341,
+	 1359,  1377,  1396,  1415,  1435,  1455,  1476,  1497,
+	 1519,  1542,  1565,  1589,  1613,  1638,  1665,  1691,
+	 1719,  1748,  1778,  1809,  1840,  1874,  1908,  1944,
+	 1981,  2020,  2060,  2103,  2147,  2193,  2242,  2294,
+	 2348,  2405,  2466,  2530,  2599,  2672,  2751,  2835,
+	 2927,  3026,  3135,  3255,  3387,  3535,  3702,  3894,
+	 4116,  4380,  4701,  5105,  5642,  6417,  7723, 11127,
 };
 
 #if defined(USE_LINUX_SPLICE)
@@ -900,8 +942,9 @@ static int hstream_build_http_resp(struct hstream *hs)
 
 
 /* Returns the time <wait> in milliseconds spread following the distribution
- * <dist> set by the "d" argument, <wait> being its mean: 1 for exponential.
- * Any other value returns <wait> unchanged.
+ * <dist> set by the "d" argument, <wait> being its mean: 1 for exponential,
+ * 2 for lognormal, rounded to the nearest millisecond. Any other value
+ * returns <wait> unchanged.
  */
 static int hstream_spread_wait(int wait, long dist)
 {
@@ -911,6 +954,9 @@ static int hstream_spread_wait(int wait, long dist)
 	switch (dist) {
 	case 1:
 		tab = hs_exp_tab;
+		break;
+	case 2:
+		tab = hs_lognormal_tab;
 		break;
 	default:
 		return wait;
