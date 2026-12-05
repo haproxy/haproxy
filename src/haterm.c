@@ -41,6 +41,8 @@ DECLARE_TYPED_POOL(pool_head_hstream, "hstream", struct hstream);
 #define HS_ST_HTTP_EOM_SENT     0x2000 /* EOM sent */
 #define HS_ST_OPT_ETAG          0x4000 /* send an ETag header (?e=1) */
 #define HS_ST_OPT_NO_VERBOSE    0x8000 /* no X-req and X-rsp headers (?v=0) */
+#define HS_ST_OPT_ABORT        0x10000 /* abort the response (?a=) */
+#define HS_ST_OPT_ABORT_CONN   0x20000 /* abort the whole connection (?G=1) */
 
 const char *HTTP_HELP =
 	"HAProxy's dummy HTTP server for benchmarks - version " HAPROXY_VERSION ".\n"
@@ -66,6 +68,15 @@ const char *HTTP_HELP =
         " - /?Y=<permille>    force the close for this share in 1/1000 of the\n"
         "                     responses (HTTP/1 only).\n"
         "                     E.g. /?Y=50 for 5% of the responses\n"
+        " - /?a=<bytes>       abort the response after <bytes> bytes of payload\n"
+        "                     (close, RST_STREAM or RESET_STREAM).\n"
+        "                     E.g. /?s=1m&a=100k\n"
+        " - /?F=<permille>    only abort this share in 1/1000 of the responses\n"
+        "                     (0 disables).\n"
+        "                     E.g. /?s=1m&a=100k&F=10 for 1% of the responses\n"
+        " - /?G=<enable>      abort the whole connection instead of the response\n"
+        "                     if >0 (GOAWAY for HTTP/2, CONNECTION_CLOSE for\n"
+        "                     HTTP/3).\n"
         " - /?t=<time>        wait <time> milliseconds before responding.\n"
         "                     E.g. /?t=500\n"
         " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
@@ -503,7 +514,7 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	 */
 	nego_flags &= ~NEGO_FF_FL_MAY_SPLICE;
 	if (may_splice && !(sd->iobuf.flags & IOBUF_FL_NO_SPLICING) &&
-	    !((hs->req_size - hs->to_write) % HS_COMMON_RESPONSE_LINE_SZ))
+	    !(hs->body_added % HS_COMMON_RESPONSE_LINE_SZ))
 		nego_flags |= NEGO_FF_FL_MAY_SPLICE;
 
 	len = se_nego_ff(sd, &BUF_NULL, hs->to_write, nego_flags);
@@ -527,8 +538,9 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 		if (ret > 0) {
 			sd->iobuf.pipe->data += ret;
 			hs->to_write -= ret;
+			hs->body_added += ret;
 		}
-		if (!hs->to_write) {
+		if (!hs->to_write && !(hs->flags & HS_ST_OPT_ABORT)) {
 			sd->iobuf.flags |= IOBUF_FL_EOI;
 			hs->flags |= HS_ST_HTTP_EOM_SENT;
 		}
@@ -536,7 +548,7 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 	}
 #endif
 	hs->to_write -= hstream_add_ff_data(hs, sd, len);
-	if (!hs->to_write) {
+	if (!hs->to_write && !(hs->flags & HS_ST_OPT_ABORT)) {
 		sd->iobuf.flags |= IOBUF_FL_EOI;
 		hs->flags |= HS_ST_HTTP_EOM_SENT;
 	}
@@ -742,7 +754,7 @@ static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigne
 	 * that the next data may be spliced.
 	 */
 	if (!(hs->flags & HS_ST_OPT_RANDOM_RES) && len < hs->to_write) {
-		offset = (hs->req_size - hs->to_write + len) % modulo;
+		offset = (hs->body_added + len) % modulo;
 		if (len > offset)
 			len -= offset;
 	}
@@ -752,7 +764,7 @@ static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigne
 	while (ret < len) {
 		size_t blk, done;
 
-		offset = (hs->req_size - hs->to_write + ret) % modulo;
+		offset = (hs->body_added + ret) % modulo;
 		blk = MIN(len - ret, buffer_len - offset);
 		done = b_putist(sd->iobuf.buf, ist2(buffer + offset, blk));
 		ret += done;
@@ -764,6 +776,7 @@ static size_t hstream_add_ff_data(struct hstream *hs, struct sedesc *sd, unsigne
 
 	b_sub(sd->iobuf.buf, sd->iobuf.offset);
 	sd->iobuf.data += ret;
+	hs->body_added += ret;
 	TRACE_LEAVE(HS_EV_HSTRM_ADD_DATA, hs);
 	return ret;
 }
@@ -796,7 +809,7 @@ static size_t hstream_add_htx_data(struct hstream *hs, struct htx *htx, unsigned
 		modulo = HS_COMMON_RESPONSE_LINE_SZ;
 	}
 
-	offset = (hs->req_size - len) % modulo;
+	offset = hs->body_added % modulo;
 	data_ptr = buffer + offset;
 	if (len > (unsigned long long)(buffer_len - offset))
 		len = (unsigned long long)(buffer_len - offset);
@@ -804,6 +817,7 @@ static size_t hstream_add_htx_data(struct hstream *hs, struct htx *htx, unsigned
 	ret = htx_add_data(htx, ist2(data_ptr, len));
 	if (!ret)
 		TRACE_STATE("unable to add payload to HTX message", HS_EV_HSTRM_ADD_DATA, hs);
+	hs->body_added += ret;
 	TRACE_LEAVE(HS_EV_HSTRM_ADD_DATA, hs);
 	return ret;
 }
@@ -999,7 +1013,7 @@ static int hstream_build_http_resp(struct hstream *hs)
 
 	if (hs->to_write > 0)
 		hs->to_write -= hstream_add_htx_data(hs, htx, hs->to_write);
-	if (hs->to_write <= 0) {
+	if (hs->to_write <= 0 && !(hs->flags & HS_ST_OPT_ABORT)) {
 		htx_set_eom(htx);
 		hs->flags |= HS_ST_HTTP_EOM_SENT;
 	}
@@ -1157,7 +1171,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *end = p + istlen(uri);
 	long result, mult;
 	long slow_wait = 0, slow_share = 0, dist = 0, etag_seed = 0, load_us = 0;
-	long close_share = 0;
+	long close_share = 0, abort_share = -1;
+	long long abort_at = -1;
+	int abort_conn = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -1300,6 +1316,15 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 				case 'Y':
 					close_share = result << mult;
 					break;
+				case 'a':
+					abort_at = (long long)result << mult;
+					break;
+				case 'F':
+					abort_share = (result > 0) ? (result << mult) : 0;
+					break;
+				case 'G':
+					abort_conn = (result > 0);
+					break;
 				}
 				arg = next;
 			}
@@ -1347,6 +1372,18 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 		hs->etag = XXH3(istptr(uri), istlen(uri), etag_seed);
 
 	hs->to_write = hs->req_size;
+
+	/* abort the response after <abort_at> bytes of payload if this point is
+	 * inside the payload, for all the responses or for <abort_share> out of
+	 * 1000 of them.
+	 */
+	if (abort_at >= 0 && abort_at < hs->req_size &&
+	    (abort_share < 0 || statistical_prng_range(1000) < abort_share)) {
+		hs->flags |= HS_ST_OPT_ABORT;
+		if (abort_conn)
+			hs->flags |= HS_ST_OPT_ABORT_CONN;
+		hs->to_write = abort_at;
+	}
 }
 
 /* Prepare start line and headers response and push them to HTX.
@@ -1420,6 +1457,15 @@ static inline int hstream_is_fastfwd_supported(struct hstream *hs)
 		sc_ep_test(hs->sc, SE_FL_MAY_FASTFWD_CONS) &&
 		!(hs->sc->sedesc->iobuf.flags & IOBUF_FL_NO_FF) &&
 		!(hs->flags & HS_ST_OPT_CHUNK_RES) && hs->to_write);
+}
+
+/* Returns 1 if the response must now be aborted (?a=): its headers and the
+ * <abort_at> bytes of payload were all passed to the mux. 0 if not.
+ */
+static inline int hstream_must_abort(struct hstream *hs)
+{
+	return ((hs->flags & (HS_ST_OPT_ABORT|HS_ST_HTTP_RESP_SL_SENT)) == (HS_ST_OPT_ABORT|HS_ST_HTTP_RESP_SL_SENT) &&
+	        !hs->to_write && htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc));
 }
 
 /* haterm stream processing task */
@@ -1558,7 +1604,7 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		htx = htx_from_buf(buf);
 		if (hs->to_write > 0)
 			hs->to_write -= hstream_add_htx_data(hs, htx, hs->to_write);
-		if (hs->to_write <= 0) {
+		if (hs->to_write <= 0 && !(hs->flags & HS_ST_OPT_ABORT)) {
 			htx_set_eom(htx);
 			hs->flags |= HS_ST_HTTP_EOM_SENT;
 		}
@@ -1581,7 +1627,17 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
  out:
 	if (hs->flags & HS_ST_CONN_ERROR ||
 	    ((hs->flags & (HS_ST_HTTP_EOM_SENT|HS_ST_HTTP_EOM_RCVD)) == (HS_ST_HTTP_EOM_SENT|HS_ST_HTTP_EOM_RCVD) &&
-	     htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc))) {
+	     htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc)) ||
+	    hstream_must_abort(hs)) {
+		if (hstream_must_abort(hs)) {
+			/* the muxes turn this into a close for HTTP/1, a
+			 * RST_STREAM for HTTP/2 and a RESET_STREAM for HTTP/3,
+			 * or into the end of the whole connection with ?G=1.
+			 */
+			TRACE_STATE("aborting the response", HS_EV_HSTRM_SEND, hs);
+			if (hs->flags & HS_ST_OPT_ABORT_CONN)
+				se_fl_set(hs->sc->sedesc, SE_FL_KILL_CONN);
+		}
 		TRACE_DEVEL("shutting down stream", HS_EV_HSTRM_SEND, hs);
 		se_shutdown(hs->sc->sedesc,SE_SHW_SILENT|SE_SHW_NORMAL);
 
@@ -1653,6 +1709,7 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->etag = 0;
 	hs->req_maxbody = -1;
 	hs->body_rcvd = 0;
+	hs->body_added = 0;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);

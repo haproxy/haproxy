@@ -32,6 +32,7 @@ struct hstream {
 	ullong etag;                 /* value of the ETag header (?e=1) */
 	long long req_maxbody;       /* request body bytes to receive before responding (?B=), -1 = all */
 	ullong body_rcvd;            /* request body bytes received so far */
+	ullong body_added;           /* response payload bytes already added so far */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */
