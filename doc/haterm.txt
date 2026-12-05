@@ -162,6 +162,13 @@ HATerm:
                          E.g. /?t=5&l=200
      - /?k=<enable>      Enable transfer encoding chunked with only one chunk
                          if >0.
+     - /?p=<size>        Make pieces no larger than this if >0, with a pause of
+                         0 to 15 ms between them (disable fast-forward and
+                         splicing).
+                         E.g. /?s=64k&p=1k
+     - /?P=<time>        pause <time> milliseconds after responding (delays
+                         the close and the next request of the connection).
+                         E.g. /?P=100
      - /?R=<enable>      Enable sending random data if >0.
      - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI
                          seeded with <enable>.
@@ -195,6 +202,10 @@ may be up to 1 ms shorter than <wait>.
 ?Y= only closes HTTP/1 connections. To close HTTP/2 or HTTP/3 connections after
 a given number of requests, use "tune.h2.fe.max-total-streams" or
 "tune.quic.fe.stream.max-total" in the global section, e.g. with -G.
+
+The pauses of ?p= and ?P= are bounded by "timeout client", as the delay of
+?t=: a longer one ends with a 408 error or an aborted response. Raise it with
+-F "timeout client <time>" if needed.
 
 The frontend counters are updated as for an HTTP proxy, so that "show stat" and
 the exporters report the requests, the responses per status class and the bytes
