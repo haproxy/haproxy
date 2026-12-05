@@ -72,6 +72,9 @@ const char *HTTP_HELP =
         " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
         "                     seeded with <enable>.\n"
         " - /?v=<verbose>     Send the X-req and X-rsp headers if >0 (default).\n"
+        " - /?B=<maxbody>     Respond once <maxbody> bytes of the request body were\n"
+        "                     received, the rest is drained after the response.\n"
+        "                     E.g. /?B=10000\n"
         "\n"
         "Note that those arguments may be cumulated on one line separated by a set of\n"
         "delimiters among [&?,;/] :\n"
@@ -335,12 +338,35 @@ struct task *sc_hstream_io_cb(struct task *t, void *ctx, unsigned int state)
 	return t;
 }
 
+/* Counts the request body bytes in <htx> for the ?B= argument. Once
+ * <req_maxbody> bytes were received, the rest of the body is drained after
+ * the response, as with ?A=1. Returns 1 when this switch happens, 0 if not.
+ */
+static int hstream_check_maxbody(struct hstream *hs, struct htx *htx)
+{
+	struct htx_blk *blk;
+
+	if (hs->req_maxbody < 0 || (hs->flags & (HS_ST_OPT_REQ_AFTER_RES|HS_ST_HTTP_EOM_SENT)))
+		return 0;
+
+	for (blk = htx_get_head_blk(htx); blk; blk = htx_get_next_blk(htx, blk)) {
+		if (htx_get_blk_type(blk) == HTX_BLK_DATA)
+			hs->body_rcvd += htx_get_blksz(blk);
+	}
+
+	if (hs->body_rcvd < hs->req_maxbody)
+		return 0;
+
+	hs->flags |= HS_ST_OPT_REQ_AFTER_RES;
+	return 1;
+}
+
 static int hstream_htx_buf_rcv(struct connection *conn, struct hstream *hs)
 {
 	int ret = 0;
 	struct buffer *buf;
 	size_t max, read = 0, cur_read = 0;
-	int fin = 0;
+	int fin = 0, enough = 0;
 
 	TRACE_ENTER(HS_EV_HSTRM_RECV, hs);
 
@@ -380,6 +406,11 @@ static int hstream_htx_buf_rcv(struct connection *conn, struct hstream *hs)
 			break;
 		}
 
+		if (hstream_check_maxbody(hs, htxbuf(&hs->req))) {
+			enough = 1;
+			break;
+		}
+
 		if (!read)
 			break;
 	}
@@ -393,7 +424,7 @@ static int hstream_htx_buf_rcv(struct connection *conn, struct hstream *hs)
 		TRACE_ERROR("connection error during recv", HS_EV_HSTRM_RECV, hs);
 		goto stop;
 	}
-	else if (!fin && !sc_ep_test(hs->sc, SE_FL_ERROR | SE_FL_EOS)) {
+	else if (!fin && !enough && !sc_ep_test(hs->sc, SE_FL_ERROR | SE_FL_EOS)) {
 		TRACE_DEVEL("subscribing for read data", HS_EV_HSTRM_RECV, hs);
 		conn->mux->subscribe(hs->sc, SUB_RETRY_RECV, &hs->sc->wait_event);
 		goto wait_more_data;
@@ -1118,6 +1149,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					else
 						hs->flags &= ~HS_ST_OPT_NO_VERBOSE;
 					break;
+				case 'B':
+					hs->req_maxbody = (long long)result << mult;
+					break;
 				}
 				arg = next;
 			}
@@ -1283,6 +1317,8 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 			hs->flags |= HS_ST_HTTP_EOM_RCVD;
 			hs->req_eom_ns = now_ns;
 		}
+		else
+			hstream_check_maxbody(hs, htx);
 
 		if (hstream_must_drain(hs)) {
 			/* The request must be drained before sending the response (HS_ST_OPT_REQ_AFTER_RES not set).
@@ -1448,6 +1484,8 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->req_eom_ns = 0;
 	hs->wait_ns = 0;
 	hs->etag = 0;
+	hs->req_maxbody = -1;
+	hs->body_rcvd = 0;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);

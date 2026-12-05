@@ -30,6 +30,8 @@ struct hstream {
 	ullong req_eom_ns;           /* date the request was fully received */
 	ullong wait_ns;              /* date the response delay started */
 	ullong etag;                 /* value of the ETag header (?e=1) */
+	long long req_maxbody;       /* request body bytes to receive before responding (?B=), -1 = all */
+	ullong body_rcvd;            /* request body bytes received so far */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */
