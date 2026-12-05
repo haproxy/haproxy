@@ -310,6 +310,64 @@ int hstream_buf_available(void *target)
 	return 0;
 }
 
+/* The frontend counters are usually updated by the stream and the HTTP
+ * analysers, which haterm bypasses. These functions update them the same way,
+ * so that "show stat" and the exporters report the haterm requests, their
+ * status and their bytes.
+ */
+
+/* Counts one more request of HTTP version <http_ver> (1, 2, 3, or 0) */
+static inline void hstream_count_req(struct hstream *hs, unsigned int http_ver)
+{
+	proxy_inc_fe_req_ctr(hs->sess->listener, hs->sess->fe, http_ver);
+}
+
+/* Counts one more response with the <status> code */
+static inline void hstream_count_rsp(struct hstream *hs, int status)
+{
+	int n = status / 100;
+
+	if (n < 1 || n > 5)
+		n = 0;
+	if (hs->sess->fe_tgcounters)
+		_HA_ATOMIC_INC(&hs->sess->fe_tgcounters->p.http.rsp[n]);
+}
+
+/* Counts <bytes> more request bytes. haterm is both the frontend and the
+ * server, so they count as received from the client and sent to the server,
+ * as for a proxy.
+ */
+static inline void hstream_count_bytes_in(struct hstream *hs, ullong bytes)
+{
+	if (!bytes)
+		return;
+	if (hs->sess->fe_tgcounters) {
+		_HA_ATOMIC_ADD(&hs->sess->fe_tgcounters->req_in, bytes);
+		_HA_ATOMIC_ADD(&hs->sess->fe_tgcounters->req_out, bytes);
+	}
+	if (hs->sess->li_tgcounters) {
+		_HA_ATOMIC_ADD(&hs->sess->li_tgcounters->req_in, bytes);
+		_HA_ATOMIC_ADD(&hs->sess->li_tgcounters->req_out, bytes);
+	}
+}
+
+/* Counts <bytes> more response bytes, as received from the server ("bout")
+ * and sent to the client.
+ */
+static inline void hstream_count_bytes_out(struct hstream *hs, ullong bytes)
+{
+	if (!bytes)
+		return;
+	if (hs->sess->fe_tgcounters) {
+		_HA_ATOMIC_ADD(&hs->sess->fe_tgcounters->res_in, bytes);
+		_HA_ATOMIC_ADD(&hs->sess->fe_tgcounters->res_out, bytes);
+	}
+	if (hs->sess->li_tgcounters) {
+		_HA_ATOMIC_ADD(&hs->sess->li_tgcounters->res_in, bytes);
+		_HA_ATOMIC_ADD(&hs->sess->li_tgcounters->res_out, bytes);
+	}
+}
+
 /* Allocate a buffer. If it fails, it adds the stream in buffer wait queue */
 struct buffer *hstream_get_buf(struct hstream *hs, struct buffer *bptr)
 {
@@ -444,6 +502,7 @@ static int hstream_htx_buf_rcv(struct connection *conn, struct hstream *hs)
 		if (!read)
 			break;
 	}
+	hstream_count_bytes_in(hs, cur_read);
 
  end_recv:
 	if (cur_read)
@@ -478,7 +537,7 @@ static int hstream_htx_buf_rcv(struct connection *conn, struct hstream *hs)
 
 static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 {
-	size_t len;
+	size_t len, added;
 	unsigned int nego_flags = NEGO_FF_FL_NONE;
 	struct sedesc *sd = hs->sc->sedesc;
 	int windows = HS_MAX_WINDOWS;
@@ -539,6 +598,7 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 			sd->iobuf.pipe->data += ret;
 			hs->to_write -= ret;
 			hs->body_added += ret;
+			hstream_count_bytes_out(hs, ret);
 		}
 		if (!hs->to_write && !(hs->flags & HS_ST_OPT_ABORT)) {
 			sd->iobuf.flags |= IOBUF_FL_EOI;
@@ -547,7 +607,9 @@ static int hstream_ff_snd(struct connection *conn, struct hstream *hs)
 		goto done;
 	}
 #endif
-	hs->to_write -= hstream_add_ff_data(hs, sd, len);
+	added = hstream_add_ff_data(hs, sd, len);
+	hs->to_write -= added;
+	hstream_count_bytes_out(hs, added);
 	if (!hs->to_write && !(hs->flags & HS_ST_OPT_ABORT)) {
 		sd->iobuf.flags |= IOBUF_FL_EOI;
 		hs->flags |= HS_ST_HTTP_EOM_SENT;
@@ -595,7 +657,9 @@ static int hstream_htx_buf_snd(struct connection *conn, struct hstream *hs)
 	}
 
 	nret = CALL_MUX_WITH_RET(conn->mux, snd_buf(hs->sc, &hs->res, htxbuf(&hs->res)->data, 0));
-	if (nret <= 0) {
+	if (nret > 0)
+		hstream_count_bytes_out(hs, nret);
+	else {
 		if (hs->flags & HS_ST_CONN_ERROR ||
 		    conn->flags & CO_FL_ERROR || sc_ep_test(sc, SE_FL_ERROR)) {
 			TRACE_DEVEL("connection error during send", HS_EV_HSTRM_SEND, hs);
@@ -1400,10 +1464,12 @@ static inline int hstream_sl_hdrs_htx_buf_snd(struct hstream *hs,
 	if (hs->flags & HS_ST_HTTP_HELP) {
 		if (!hstream_build_http_help_resp(hs))
 			goto out;
+		hstream_count_rsp(hs, 200);
 	}
 	else {
 		if (!hstream_build_http_resp(hs))
 			goto out;
+		hstream_count_rsp(hs, hs->req_code);
 	}
 
 	hstream_htx_buf_snd(conn, hs);
@@ -1495,6 +1561,8 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		if (tick_is_expired(exp, now_ms)) {
 			TRACE_ERROR("connection timed out", HS_EV_PROCESS_HSTRM, hs);
 			hs->flags |= HS_ST_CONN_ERROR;
+			if (!(hs->flags & HS_ST_HTTP_RESP_SL_SENT))
+				hstream_count_rsp(hs, 408);
 			hstream_send_error(hs, conn, &http_err_chunks[HTTP_ERR_408]);
 			goto out;
 		}
@@ -1516,6 +1584,10 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		hs->flags |= HS_ST_HTTP_GOT_HDRS;
 		uri = htx_sl_req_uri(http_get_stline(htx));
 		hstream_parse_uri(uri, hs);
+
+		/* the HTTP version is taken from "HTTP/x.y" as the analysers do */
+		hstream_count_req(hs, (HTX_SL_REQ_VLEN(sl) == 8) ? HTX_SL_REQ_VPTR(sl)[5] - '0' : 0);
+		hstream_count_bytes_in(hs, htx->data);
 
 		expect.blk = NULL;
 		if (http_find_header(htx, ist("expect"), &expect, 0)) {
@@ -1563,8 +1635,11 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 		if (hstream_must_drain(hs)) {
 			rcvd = hstream_htx_buf_rcv(conn, hs);
 			if (rcvd != 1) {
-				if (rcvd == 2)
+				if (rcvd == 2) {
+					if (!(hs->flags & HS_ST_HTTP_RESP_SL_SENT))
+						hstream_count_rsp(hs, 400);
 					hstream_send_error(hs, conn, &http_err_chunks[HTTP_ERR_400]);
+				}
 				TRACE_STATE("waiting for more data or error", HS_EV_HSTRM_RESP, hs);
 				goto out;
 			}
