@@ -137,6 +137,13 @@ HATerm:
                          1 exponential, 2 lognormal. The wait results
                          from t, T, W or l.
                          E.g. /?t=100&d=1
+     - /?W=<ms>:<weight>[:<ms>:<weight>...]
+                         wait one of the <ms> times, chosen following the
+                         weights, instead of t.
+                         E.g. /?W=1:90:50:9:500:1
+     - /?l=<us>          wait <us> microseconds more for each other request
+                         in progress, all threads together.
+                         E.g. /?t=5&l=200
      - /?k=<enable>      Enable transfer encoding chunked with only one chunk
                          if >0.
      - /?R=<enable>      Enable sending random data if >0.
@@ -164,6 +171,7 @@ each response carries two informational headers, unless ?v=0 is set:
 the request headers were received, to the end of the request, so it covers the
 upload of the request body. It is -1 when the body is drained after the
 response (?A=1, or ?B= once its amount was received). <wait> is the delay
-requested with ?t= and <real-wait> the one really spent waiting, both in
-microseconds. As the delay is scheduled on the millisecond clock while the wait
-is measured in nanoseconds, <real-wait> may be up to 1 ms shorter than <wait>.
+selected from t, T, W or l (and possibly spread by d), and <real-wait> the
+one really spent waiting, both in microseconds. As the delay is scheduled on
+the millisecond clock while the wait is measured in nanoseconds, <real-wait>
+may be up to 1 ms shorter than <wait>.
