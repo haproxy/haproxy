@@ -29,6 +29,7 @@ struct hstream {
 	ullong accept_ns;            /* date the stream was created */
 	ullong req_eom_ns;           /* date the request was fully received */
 	ullong wait_ns;              /* date the response delay started */
+	ullong etag;                 /* value of the ETag header (?e=1) */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */

@@ -19,6 +19,7 @@
 #include <haproxy/task-t.h>
 #include <haproxy/trace.h>
 #include <haproxy/version.h>
+#include <haproxy/xxhash.h>
 
 DECLARE_TYPED_POOL(pool_head_hstream, "hstream", struct hstream);
 
@@ -37,6 +38,7 @@ DECLARE_TYPED_POOL(pool_head_hstream, "hstream", struct hstream);
 #define HS_ST_OPT_NO_SPLICING   0x0800 /* no splicing (?S=1) */
 #define HS_ST_HTTP_EOM_RCVD     0x1000 /* EOM received */
 #define HS_ST_HTTP_EOM_SENT     0x2000 /* EOM sent */
+#define HS_ST_OPT_ETAG          0x4000 /* send an ETag header (?e=1) */
 
 const char *HTTP_HELP =
 	"HAProxy's dummy HTTP server for benchmarks - version " HAPROXY_VERSION ".\n"
@@ -66,6 +68,8 @@ const char *HTTP_HELP =
         " - /?k=<enable>      Enable transfer encoding chunked with only one chunk if >0 (disable fast-forward and splicing).\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
+        " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
+        "                     seeded with <enable>.\n"
         "\n"
         "Note that those arguments may be cumulated on one line separated by a set of\n"
         "delimiters among [&?,;/] :\n"
@@ -815,6 +819,19 @@ static int hstream_build_http_resp(struct hstream *hs)
 		goto err;
 	}
 
+	if (hs->flags & HS_ST_OPT_ETAG) {
+		chunk_reset(&trash);
+		if (!chunk_appendf(&trash, "\"%llx\"", hs->etag)) {
+			TRACE_ERROR("could not build etag HTX header", HS_EV_HSTRM_RESP, hs);
+			goto err;
+		}
+
+		if (!htx_add_header(htx, ist("ETag"), ist2(trash.area, trash.data))) {
+			TRACE_ERROR("could not add etag HTX header", HS_EV_HSTRM_RESP, hs);
+			goto err;
+		}
+	}
+
 	/* time from the stream creation to the end of the request, in
 	 * microseconds, or -1 if the request was not fully received yet
 	 * (e.g. its body is drained after the response with ?A=1).
@@ -978,7 +995,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *p = istptr(uri);
 	char *end = p + istlen(uri);
 	long result, mult;
-	long slow_wait = 0, slow_share = 0, dist = 0;
+	long slow_wait = 0, slow_share = 0, dist = 0, etag_seed = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -1081,6 +1098,13 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					else
 						hs->flags &= ~HS_ST_OPT_RANDOM_RES;
 					break;
+				case 'e':
+					etag_seed = result << mult;
+					if (etag_seed > 0)
+						hs->flags |= HS_ST_OPT_ETAG;
+					else
+						hs->flags &= ~HS_ST_OPT_ETAG;
+					break;
 				}
 				arg = next;
 			}
@@ -1103,6 +1127,10 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	/* the chosen time may then be spread following a distribution */
 	if (hs->res_wait > 0)
 		hs->res_wait = MS_TO_TICKS(hstream_spread_wait(TICKS_TO_MS(hs->res_wait), dist));
+
+	/* the same URI with the same seed always gets the same ETag */
+	if (hs->flags & HS_ST_OPT_ETAG)
+		hs->etag = XXH3(istptr(uri), istlen(uri), etag_seed);
 
 	hs->to_write = hs->req_size;
 }
@@ -1406,6 +1434,7 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->accept_ns = now_ns;
 	hs->req_eom_ns = 0;
 	hs->wait_ns = 0;
+	hs->etag = 0;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);
