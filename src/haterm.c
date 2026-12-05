@@ -63,6 +63,9 @@ const char *HTTP_HELP =
         "                     E.g. /?C=1\n"
         " - /?K=<keep-alive>  force the response to use keep-alive if >0.\n"
         "                     E.g. /?K=1\n"
+        " - /?Y=<permille>    force the close for this share in 1/1000 of the\n"
+        "                     responses (HTTP/1 only).\n"
+        "                     E.g. /?Y=50 for 5% of the responses\n"
         " - /?t=<time>        wait <time> milliseconds before responding.\n"
         "                     E.g. /?t=500\n"
         " - /?T=<time>        wait <time> milliseconds for the share set by X.\n"
@@ -1154,6 +1157,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 	char *end = p + istlen(uri);
 	long result, mult;
 	long slow_wait = 0, slow_share = 0, dist = 0, etag_seed = 0, load_us = 0;
+	long close_share = 0;
 	int use_rand;
 
 	/* we'll check for the following URIs :
@@ -1293,6 +1297,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					next = (char *)stop;
 					break;
 				}
+				case 'Y':
+					close_share = result << mult;
+					break;
 				}
 				arg = next;
 			}
@@ -1311,6 +1318,12 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 		if (statistical_prng_range(1000) < slow_share)
 			hs->res_wait = MS_TO_TICKS(slow_wait);
 	}
+
+	/* <close_share> responses out of 1000 force the close of the connection,
+	 * as "C=1" does. This only applies to HTTP/1.
+	 */
+	if (close_share > 0 && statistical_prng_range(1000) < close_share)
+		hs->ka = (hs->ka & 4) | 2;
 
 	/* <load_us> microseconds more for each other haterm stream in progress,
 	 * to behave like a server which slows down under load.
