@@ -42,6 +42,7 @@ const char *HTTP_HELP =
 	"HAProxy's dummy HTTP server for benchmarks - version " HAPROXY_VERSION ".\n"
         "All integer argument values are in the form [digits]*[kmgr] (r=random(0..1)).\n"
         "The following arguments are supported to override the default objects :\n"
+        " - /? or /?h         show this help.\n"
         " - /?s=<size>        return <size> bytes.\n"
         "                     E.g. /?s=20k\n"
         " - /?r=<retcode>     present <retcode> as the HTTP return code.\n"
@@ -982,7 +983,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 
 	/* we'll check for the following URIs :
 	 * /?{s=<size>|r=<resp>|t=<time>|c=<cache>}[&{...}]
-	 * /? to get the help page.
+	 * /? or /?h to get the help page.
 	 * The arguments start after the first '?', the next ones are
 	 * delimiters like '&'.
 	 */
@@ -995,7 +996,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 
 	if (next) {
 		arg = next;
-		if (next == end || *next == ' ') {
+		if (next == end || *next == ' ' || *next == 'h') {
 			/* request for help */
 			hs->flags |= HS_ST_HTTP_HELP;
 			return;
