@@ -35,6 +35,8 @@ struct hstream {
 	ullong body_added;           /* response payload bytes already added so far */
 	unsigned int piece_size;     /* payload bytes per piece (?p=), 0 if no limit */
 	int next_piece;              /* date of the next piece (?p=), or TICK_ETERNITY */
+	int pause_after;             /* time to wait in ms after the response (?P=) */
+	int pause_exp;               /* end of this pause, or TICK_ETERNITY */
 };
 
 #endif /* _HAPROXY_HSTREAM_T_H */

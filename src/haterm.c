@@ -98,6 +98,9 @@ const char *HTTP_HELP =
         "                     0 to 15 ms between them (disable fast-forward and\n"
         "                     splicing).\n"
         "                     E.g. /?s=64k&p=1k\n"
+        " - /?P=<time>        pause <time> milliseconds after responding (delays\n"
+        "                     the close and the next request of the connection).\n"
+        "                     E.g. /?P=100\n"
         " - /?S=<enable>      Disable use of splice() to send data if <1.\n"
         " - /?R=<enable>      Enable sending random data if >0.\n"
         " - /?e=<enable>      Send an ETag header if >0, made of a hash of the URI\n"
@@ -1428,6 +1431,10 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					result <<= mult;
 					hs->piece_size = (result > 0) ? result : 0;
 					break;
+				case 'P':
+					result <<= mult;
+					hs->pause_after = (result > 0 && result < INT_MAX) ? result : 0;
+					break;
 				}
 				arg = next;
 			}
@@ -1571,6 +1578,18 @@ static inline int hstream_must_abort(struct hstream *hs)
 {
 	return ((hs->flags & (HS_ST_OPT_ABORT|HS_ST_HTTP_RESP_SL_SENT)) == (HS_ST_OPT_ABORT|HS_ST_HTTP_RESP_SL_SENT) &&
 	        !hs->to_write && htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc));
+}
+
+/* Returns 1 once the pause set by ?P= after a complete response has elapsed,
+ * or if there is none, 0 if not. The pause starts on the first call.
+ */
+static inline int hstream_pause_done(struct hstream *hs)
+{
+	if (!hs->pause_after)
+		return 1;
+	if (!tick_isset(hs->pause_exp))
+		hs->pause_exp = tick_add(now_ms, MS_TO_TICKS(hs->pause_after));
+	return tick_is_expired(hs->pause_exp, now_ms);
 }
 
 /* haterm stream processing task */
@@ -1754,7 +1773,8 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
  out:
 	if (hs->flags & HS_ST_CONN_ERROR ||
 	    ((hs->flags & (HS_ST_HTTP_EOM_SENT|HS_ST_HTTP_EOM_RCVD)) == (HS_ST_HTTP_EOM_SENT|HS_ST_HTTP_EOM_RCVD) &&
-	     htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc)) ||
+	     htx_is_empty(htxbuf(&hs->res)) && !se_have_ff_data(hs->sc->sedesc) &&
+	     hstream_pause_done(hs)) ||
 	    hstream_must_abort(hs)) {
 		if (hstream_must_abort(hs)) {
 			/* the muxes turn this into a close for HTTP/1, a
@@ -1781,6 +1801,8 @@ static struct task *process_hstream(struct task *t, void *context, unsigned int 
 
 			t->expire = tick_first(t->expire, exp);
 		}
+		/* wake up at the end of the pause set by ?P= */
+		t->expire = tick_first(t->expire, hs->pause_exp);
 	}
 
  leave:
@@ -1839,6 +1861,8 @@ void *hstream_new(struct session *sess, struct stconn *sc, struct buffer *input)
 	hs->body_added = 0;
 	hs->piece_size = 0;
 	hs->next_piece = TICK_ETERNITY;
+	hs->pause_after = 0;
+	hs->pause_exp = TICK_ETERNITY;
 
 	if (sc_conn(sc)) {
 		const struct mux_ops *mux = sc_mux_ops(sc);
