@@ -120,6 +120,10 @@ HATerm:
                          E.g. /?s=20k
      - /?r=<retcode>     present <retcode> as the HTTP return code.
                          E.g. /?r=404
+     - /?Q=<code>:<weight>[:<code>:<weight>...]
+                         present one of the <code> return codes, chosen
+                         following the weights, instead of r.
+                         E.g. /?Q=200:95:503:5
      - /?c=<cache>       set the return as not cacheable if <1.
                          E.g. /?c=0
      - /?A=<req-after>   drain the request body after sending the response.
@@ -128,6 +132,18 @@ HATerm:
                          E.g. /?C=1
      - /?K=<keep-alive>  force the response to use keep-alive if >0.
                          E.g. /?K=1
+     - /?Y=<permille>    force the close for this share in 1/1000 of the
+                         responses (HTTP/1 only).
+                         E.g. /?Y=50 for 5% of the responses
+     - /?a=<bytes>       abort the response after <bytes> bytes of payload
+                         (close, RST_STREAM or RESET_STREAM).
+                         E.g. /?s=1m&a=100k
+     - /?F=<permille>    only abort this share in 1/1000 of the responses
+                         (0 disables).
+                         E.g. /?s=1m&a=100k&F=10 for 1% of the responses
+     - /?G=<enable>      abort the whole connection instead of the response
+                         if >0 (GOAWAY for HTTP/2, CONNECTION_CLOSE for
+                         HTTP/3).
      - /?t=<time>        wait <time> milliseconds before responding.
                          E.g. /?t=500
      - /?T=<time>        wait <time> milliseconds for the share set by X.
@@ -175,3 +191,13 @@ selected from t, T, W or l (and possibly spread by d), and <real-wait> the
 one really spent waiting, both in microseconds. As the delay is scheduled on
 the millisecond clock while the wait is measured in nanoseconds, <real-wait>
 may be up to 1 ms shorter than <wait>.
+
+?Y= only closes HTTP/1 connections. To close HTTP/2 or HTTP/3 connections after
+a given number of requests, use "tune.h2.fe.max-total-streams" or
+"tune.quic.fe.stream.max-total" in the global section, e.g. with -G.
+
+The frontend counters are updated as for an HTTP proxy, so that "show stat" and
+the exporters report the requests, the responses per status class and the bytes
+of a haterm frontend. As haterm is also the server, the request bytes count as
+received and sent ("bin"), and the response bytes as received from the server
+("bout") and sent to the client.
