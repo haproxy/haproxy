@@ -254,7 +254,7 @@ struct hlua_patref {
 };
 
 struct hlua_patref_iterator_context {
-	struct hlua_patref *ref;
+	struct pat_ref *patref; /* patref the iterator points to */
 	struct bref bref;       /* back-reference from the pat_ref_elt being accessed
 	                         * during listing */
 	struct pat_ref_gen *gen; /* the generation we are iterating over */
