@@ -2817,6 +2817,13 @@ int http_replace_hdrs(struct stream* s, struct htx *htx, struct ist name,
 		output->data = exp_replace(output->area, output->size, ctx.value.ptr, str, pmatch);
 		if (output->data == -1)
 			return -1;
+
+		/* exp_replace() decodes "\xHH" sequences, and <str> may contain
+		 * sample expansions carrying client data. Never let the result
+		 * reintroduce CR, LF or NUL into a header value.
+		 */
+		if (http_header_has_forbidden_char(ist2(output->area, output->data), output->area))
+			return -1;
 		if (!http_replace_header_value(htx, &ctx, ist2(output->area, output->data), 1))
 			return -1;
 	}

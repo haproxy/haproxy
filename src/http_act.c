@@ -554,6 +554,13 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	if (len == -1)
 		goto fail_rewrite;
 
+	/* exp_replace() decodes "\xHH" sequences, and the format string may
+	 * contain sample expansions carrying client data. Never let the result
+	 * reintroduce CR, LF or NUL into the request line.
+	 */
+	if (http_header_has_forbidden_char(ist2(output->area, len), output->area))
+		goto fail_rewrite;
+
 	if (http_req_replace_stline(rule->action, output->area, len, px, s) == -1)
 		goto fail_rewrite;
 
