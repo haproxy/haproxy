@@ -3199,7 +3199,6 @@ static int _hlua_listable_patref_pairs_iterator(lua_State *L, int status, lua_KC
 	else
 		LIST_DEL_INIT(&hctx->bref.users); // drop back ref from previous iteration
 
- next:
 	/* reached end of list? */
 	if (hctx->bref.ref == &hctx->gen->head)
 		goto done;
