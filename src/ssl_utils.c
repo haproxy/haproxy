@@ -268,13 +268,14 @@ int ssl_sock_get_dn_entry(__X509_NAME_CONST__ X509_NAME *a, const struct buffer 
 /*
  * Extract the DN in the specified format from the X509_NAME and copy result to a chunk.
  * Currently supports rfc2253 for returning LDAP V3 DNs.
- * Returns 1 if dn entries exist, 0 if no dn entry was found.
+ * Returns 1 if the complete DN was copied, 0 on failure (including insufficient space).
  */
 int ssl_sock_get_dn_formatted(__X509_NAME_CONST__ X509_NAME *a, const struct buffer *format, struct buffer *out)
 {
 	BIO *bio = NULL;
 	int ret = 0;
-	int data_len = 0;
+	char *data;
+	long data_len;
 
 	if (chunk_strcmp(format, "rfc2253") == 0) {
 		bio = BIO_new(BIO_s_mem());
@@ -284,9 +285,11 @@ int ssl_sock_get_dn_formatted(__X509_NAME_CONST__ X509_NAME *a, const struct buf
 		if (X509_NAME_print_ex(bio, a, 0, XN_FLAG_RFC2253) < 0)
 			goto out;
 
-		if ((data_len = BIO_read(bio, out->area, out->size)) <= 0)
+		data_len = BIO_get_mem_data(bio, &data);
+		if (data_len <= 0 || data_len > out->size)
 			goto out;
 
+		memcpy(out->area, data, data_len);
 		out->data = data_len;
 
 		ret = 1;
