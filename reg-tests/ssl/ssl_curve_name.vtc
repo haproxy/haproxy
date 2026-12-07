@@ -8,3 +8,50 @@ feature cmd "$HAPROXY_PROGRAM -cc '!fips_mode()'"
 
 setenv VTC_SOCK_TYPE stream
 include ${testdir}/ssl_curve_name.vtci
+
+# A failed connect still has an SSL object, but no TLS session. Logging its
+# curve must not call into OpenSSL before the handshake has started (#3624).
+syslog S1 -level info {
+    recv
+    expect ~ "status=503 bc_curve=-$"
+    barrier b1 sync
+
+    recv
+    expect ~ "status=200 bc_curve=-$"
+} -start
+
+barrier b1 cond 2
+
+haproxy h2 -conf {
+    defaults
+        mode http
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+        retries 0
+
+    listen failed-connect
+        bind "fd@${failed}"
+        log ${S1_addr}:${S1_port} local0
+        log-format "status=%ST bc_curve=%[ssl_bc_curve]"
+        http-request return status 200 if { path /health }
+        server s1 "${tmpdir}/missing.sock" ssl verify none
+} -start
+
+client c2 -connect ${h2_failed_sock} {
+    txreq -hdr "Connection: close"
+    rxresp
+    expect resp.status == 503
+} -run
+
+barrier b1 sync
+
+# The failure log has been processed. Check both process survival and the
+# absence of a backend connection when the response is generated locally.
+client c3 -connect ${h2_failed_sock} {
+    txreq -url /health -hdr "Connection: close"
+    rxresp
+    expect resp.status == 200
+} -run
+
+syslog S1 -wait

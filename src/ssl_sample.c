@@ -1748,6 +1748,11 @@ smp_fetch_ssl_fc_ec(const struct arg *args, struct sample *smp, const char *kw, 
 	if (!ssl)
 		return 0;
 
+	if (conn->flags & CO_FL_WAIT_XPRT && !conn->err_code) {
+		smp->flags |= SMP_F_MAY_CHANGE;
+		return 0;
+	}
+
 	/*
 	 * SSL_get0_group_name is a function to get the curve name and is available from
 	 * OpenSSL v3.2 onwards. For OpenSSL >=3.0 and <3.2, we will continue to use
