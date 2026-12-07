@@ -1798,13 +1798,12 @@ static void ssl_sock_infocbk(const SSL *ssl, int where, int ret)
 	(void)conn;
 
 	conn = ssl_sock_get_conn(ssl, &ctx);
-	/* The connection be NULL only for QUIC which does not free its SSL object
-	 * as this done for TCP.
+	/* For QUIC frontends, conn may be NULL before the upper connection is
+	 * created, while ctx (qc->xprt_ctx) is valid and still needs TLS 1.3
+	 * session timeout clamping below.
 	 */
-	if (!conn)
+	if (!ctx)
 		return;
-
-	BUG_ON(!ctx);
 #ifndef SSL_OP_NO_RENEGOTIATION
 	/* Please note that BoringSSL defines this macro to zero so don't
 	 * change this to #if and do not assign a default value to this macro!

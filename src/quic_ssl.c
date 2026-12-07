@@ -773,6 +773,12 @@ int ssl_quic_initial_ctx(struct bind_conf *bind_conf)
 		SSL_CTX_set_security_level(ctx, global_ssl.security_level);
 	SSL_CTX_set_options(ctx, options);
 	SSL_CTX_set_mode(ctx, SSL_MODE_RELEASE_BUFFERS);
+	if (global_ssl.life_time) {
+		SSL_CTX_set_timeout(ctx, global_ssl.life_time);
+#if defined(OPENSSL_IS_BORINGSSL) || defined(OPENSSL_IS_AWSLC)
+		SSL_CTX_set_session_psk_dhe_timeout(ctx, global_ssl.life_time);
+#endif
+	}
 	SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
 	SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
 	/* Reflect the effective TLS version bounds for certificate selection,
