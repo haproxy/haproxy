@@ -116,7 +116,6 @@ enum ssl_encryption_level_t {
 
 #if ((OPENSSL_VERSION_NUMBER >= 0x10101000L) && !defined(LIBRESSL_VERSION_NUMBER) && !defined(OPENSSL_IS_BORINGSSL)) || defined(USE_OPENSSL_WOLFSSL)
 #define HAVE_SSL_CTX_SET_CIPHERSUITES
-#define HAVE_ASN1_TIME_TO_TM
 #endif
 
 #if (defined(SSL_CLIENT_HELLO_CB) || defined(OPENSSL_IS_BORINGSSL) || defined(OPENSSL_IS_AWSLC))
@@ -189,7 +188,7 @@ enum ssl_encryption_level_t {
 #define HAVE_JWS
 #endif
 
-#if (defined(HAVE_JWS) && defined(HAVE_ASN1_TIME_TO_TM))
+#ifdef HAVE_JWS
 #define HAVE_ACME
 #endif
 

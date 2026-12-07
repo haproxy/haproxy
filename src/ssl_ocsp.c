@@ -323,11 +323,7 @@ int ssl_sock_load_ocsp_response(struct buffer *ocsp_response,
 	int reason;
 	int ret = 1;
 	int check_err = OCSP_CHECK_ERR_OK;
-#ifdef HAVE_ASN1_TIME_TO_TM
 	struct tm nextupd_tm = {0};
-#else
-	long expire = 0;
-#endif
 
 	if (status)
 		*status = V_OCSP_CERTSTATUS_UNKNOWN;
@@ -438,7 +434,6 @@ int ssl_sock_load_ocsp_response(struct buffer *ocsp_response,
 		goto out;
 	}
 
-#ifdef HAVE_ASN1_TIME_TO_TM
 	if (ASN1_TIME_to_tm(nextupd, &nextupd_tm) == 0) {
 		HA_SPIN_UNLOCK(OCSP_LOCK, &ocsp_tree_lock);
 		memprintf(err, "OCSP single response: Invalid \"Next Update\" time");
@@ -446,16 +441,6 @@ int ssl_sock_load_ocsp_response(struct buffer *ocsp_response,
 		goto out;
 	}
 	ocsp->expire = my_timegm(&nextupd_tm) - OCSP_MAX_RESPONSE_TIME_SKEW;
-#else
-	expire = asn1_generalizedtime_to_epoch(nextupd) - OCSP_MAX_RESPONSE_TIME_SKEW;
-	if (expire < 0) {
-		HA_SPIN_UNLOCK(OCSP_LOCK, &ocsp_tree_lock);
-		memprintf(err, "OCSP single response: Invalid \"Next Update\" time");
-		check_err = OCSP_CHECK_ERR_RESP_INVALID;
-		goto out;
-	}
-	ocsp->expire = expire;
-#endif
 	HA_SPIN_UNLOCK(OCSP_LOCK, &ocsp_tree_lock);
 
 	if (ocsp->expire < date.tv_sec) {

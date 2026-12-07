@@ -1807,13 +1807,11 @@ static int cli_io_handler_show_sni(struct appctx *appctx)
 
 					if (sni->neg)
 						continue;
-#ifdef HAVE_ASN1_TIME_TO_TM
 					if (ctx->options & SHOW_SNI_OPT_NOTAFTER) {
 						time_t notAfter = x509_get_notafter_time_t(sni->ckch_inst->ckch_store->data->cert);
 						if (!(date.tv_sec+ctx->offset > notAfter))
 							continue;
 					}
-#endif
 
 					chunk_appendf(trash, "%s/%s:%d\t", bind->frontend->id, bind->file, bind->line);
 
@@ -1928,9 +1926,6 @@ static int cli_parse_show_sni(char **args, char *payload, struct appctx *appctx,
 		} else if (strcmp(args[cur_arg], "-A") == 0) {
 			/* when current date > notAfter */
 			ctx->options |= SHOW_SNI_OPT_NOTAFTER;
-#ifndef HAVE_ASN1_TIME_TO_TM
-			return cli_err(appctx, "'-A' option is only supported with OpenSSL >= 1.1.1!\n");
-#endif
 
 		} else if (strcmp(args[cur_arg], "-t") == 0) {
 			unsigned int offset;
