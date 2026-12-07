@@ -32,6 +32,7 @@
 #include <haproxy/global.h>
 #include <haproxy/http.h>
 #include <haproxy/http_ana.h>
+#include <haproxy/intops.h>
 #include <haproxy/listener.h>
 #include <haproxy/lb_chash.h>
 #include <haproxy/lb_fwrr.h>
@@ -6335,7 +6336,6 @@ static void syslog_io_handler(struct appctx *appctx)
 			 * (first digit can not be ZERO), followed by a space
 			 * and message length
 			 */
-			char *p = NULL;
 			int msglen;
 
 			to_skip = applet_getword(appctx, buf->area, buf->size, ' ');
@@ -6347,12 +6347,8 @@ static void syslog_io_handler(struct appctx *appctx)
 			if (buf->area[to_skip - 1] != ' ')
 				goto parse_error;
 
-			msglen = strtol(buf->area, &p, 10);
-			if (!msglen || p != &buf->area[to_skip - 1])
-				goto parse_error;
-
-			/* message seems too large */
-			if (msglen > buf->size)
+			if (strl2irc(buf->area, to_skip - 1, &msglen) != 0 ||
+			    msglen > buf->size)
 				goto parse_error;
 
 			msglen = applet_getblk(appctx, buf->area, msglen, to_skip);
