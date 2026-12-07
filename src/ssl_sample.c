@@ -1748,7 +1748,7 @@ smp_fetch_ssl_fc_ec(const struct arg *args, struct sample *smp, const char *kw, 
 	if (!ssl)
 		return 0;
 
-	if (conn->flags & CO_FL_WAIT_XPRT && !conn->err_code) {
+	if (conn->flags & CO_FL_WAIT_XPRT) {
 		smp->flags |= SMP_F_MAY_CHANGE;
 		return 0;
 	}
