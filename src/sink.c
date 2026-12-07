@@ -316,14 +316,14 @@ int sink_announce_dropped(struct sink *sink, struct log_header hdr)
 			/* try to aggregate multiple messages if other threads arrive while
 			 * we're producing the dropped message.
 			 */
-			uint msglen = sizeof(msg_dropped1);
+			uint msglen = sizeof(msg_dropped1) - 1;
 			const char *msg = msg_dropped1;
 
 			last_dropped = dropped;
 			if (dropped > 1) {
 				msg = ultoa_r(dropped, msg_dropped2, 11);
 				msg_dropped2[10] = ' ';
-				msglen = msg_dropped2 + sizeof(msg_dropped2) - msg;
+				msglen = msg_dropped2 + sizeof(msg_dropped2) - 1 - msg;
 			}
 			msgvec[0] = ist2(msg, msglen);
 			dropped = HA_ATOMIC_LOAD(&sink->ctx.dropped) >> 1;
