@@ -20,11 +20,13 @@
 
 #include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 #include <haproxy/api.h>
 #include <haproxy/applet.h>
 #include <haproxy/buf.h>
 #include <haproxy/cfgparse.h>
 #include <haproxy/cli.h>
+#include <haproxy/intops.h>
 #include <haproxy/ring.h>
 #include <haproxy/sc_strm.h>
 #include <haproxy/stconn.h>
@@ -868,8 +870,8 @@ static int cfg_parse_tune_ring_queues(char **args, int section_type, struct prox
 	if (too_many_args(1, args, err, NULL))
 		return -1;
 
-	queues = atoi(args[1]);
-	if (queues < 0 || queues > RING_WAIT_QUEUES) {
+	if (strl2irc(args[1], strlen(args[1]), &queues) != 0 ||
+	    queues < 0 || queues > RING_WAIT_QUEUES) {
 		memprintf(err, "'%s' expects a number between 0 and %d but got '%s'.", args[0], RING_WAIT_QUEUES, args[1]);
 		return -1;
 	}
