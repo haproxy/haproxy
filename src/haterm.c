@@ -1324,6 +1324,9 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					next++;
 				} while (*next);
 
+				if (mult > 30)
+					mult = 30;
+
 				if (use_rand)
 					result = ((long long)statistical_prng() * result) / 0xFFFFFFFFU;
 
@@ -1424,7 +1427,7 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					close_share = result << mult;
 					break;
 				case 'a':
-					abort_at = (long long)result << mult;
+					abort_at = (long long)((ullong)result * (1ULL << mult));
 					break;
 				case 'F':
 					abort_share = (result > 0) ? (result << mult) : 0;
@@ -1433,15 +1436,19 @@ static void hstream_parse_uri(struct ist uri, struct hstream *hs)
 					abort_conn = (result > 0);
 					break;
 				case 'p':
-					result <<= mult;
-					hs->piece_size = (result > 0) ? result : 0;
+					if (result <= 0)
+						hs->piece_size = 0;
+					else if ((ullong)result > (UINT_MAX >> mult))
+						hs->piece_size = UINT_MAX;
+					else
+						hs->piece_size = (unsigned int)result << mult;
 					break;
 				case 'P':
 					result <<= mult;
 					hs->pause_after = (result > 0 && result < INT_MAX) ? result : 0;
 					break;
 				case 'b':
-					hs->adv_len = (long long)result << mult;
+					hs->adv_len = (long long)((ullong)result * (1ULL << mult));
 					break;
 				}
 				arg = next;
