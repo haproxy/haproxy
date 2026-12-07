@@ -538,8 +538,7 @@ static enum act_parse_ret tcp_parse_attach_srv(const char **args, int *cur_arg, 
 
 	/* TODO duplicated code from check_kw_experimental() */
 	if (!experimental_directives_allowed) {
-		memprintf(err, "parsing [%s:%d] : '%s' action is experimental, must be allowed via a global 'expose-experimental-directives'",
-		          px->conf.args.file, px->conf.args.line, args[2]);
+		memprintf(err, "'%s' action is experimental, must be allowed via a global 'expose-experimental-directives'", args[2]);
 		return ACT_RET_PRS_ERR;
 	}
 	mark_tainted(TAINTED_CONFIG_EXP_KW_DECLARED);
