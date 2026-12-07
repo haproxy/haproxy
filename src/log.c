@@ -5836,10 +5836,14 @@ void parse_log_message(char *buf, size_t buflen, int *level, int *facility,
 		return;
 
 	p++;
+	if (*p == '>')
+		return;
 	while (*p != '>') {
 		if (*p > '9' || *p < '0')
 			return;
 		fac_level = 10*fac_level + (*p - '0');
+		if (fac_level >= NB_LOG_FACILITIES * 8)
+			return;
 		p++;
 		if ((p - buf) >= buflen)
 			return;
