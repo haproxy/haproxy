@@ -23,6 +23,10 @@ are available for questions or configuration assistance. You can also use the [s
 [IRC](irc://irc.libera.chat/%23haproxy) channel. Please don't use the issue tracker for these.
 
 The [issue tracker](https://github.com/haproxy/haproxy/issues/) is only for bug reports or feature requests.
+Please use an [issue template](https://github.com/haproxy/haproxy/issues/new/choose).
+New issues without a `type:` label (applied by the templates) are automatically
+closed with a link to the templates. Manually classified issues with any `type:`
+label are kept open.
 
 ## Documentation
 
