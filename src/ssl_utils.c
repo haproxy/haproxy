@@ -96,6 +96,8 @@ int ssl_sock_get_serial(X509 *crt, struct buffer *out)
 /* Extract a cert to der, and copy it to a chunk.
  * Returns 1 if the cert is found and copied, 0 on der conversion failure
  * and -1 if the output is not large enough.
+ * out->data is only updated on success. On encoding failure, the buffer's
+ * contents may have been overwritten and must not be used.
  */
 int ssl_sock_crt2der(X509 *crt, struct buffer *out)
 {
@@ -104,12 +106,13 @@ int ssl_sock_crt2der(X509 *crt, struct buffer *out)
 
 	len = i2d_X509(crt, NULL);
 	if (len <= 0)
-		return 1;
+		return 0;
 
 	if (out->size < len)
 		return -1;
 
-	i2d_X509(crt, &p);
+	if (i2d_X509(crt, &p) != len)
+		return 0;
 	out->data = len;
 	return 1;
 }
