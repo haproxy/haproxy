@@ -1465,13 +1465,13 @@ struct quic_cc_drs *bbr_get_drs(struct quic_cc *cc)
 }
 
 /* Return the pacing delay between bursts of packets in nanoseconds. */
-uint bbr_pacing_inter(const struct quic_cc *cc)
+uint64_t bbr_pacing_inter(const struct quic_cc *cc)
 {
 	struct bbr *bbr = quic_cc_priv(cc);
 	struct quic_cc_path *p = container_of(cc, struct quic_cc_path, cc);
 
 	/* the rate may be truncated down to zero for very low bandwidths */
-	return p->mtu * 1000000000 / (bbr->pacing_rate ? bbr->pacing_rate : 1);
+	return (uint64_t)p->mtu * 1000000000 / (bbr->pacing_rate ? bbr->pacing_rate : 1);
 }
 
 /* Return the pacing burst size in datagrams */

@@ -55,10 +55,10 @@ void quic_cc_state_trace(struct buffer *buf, const struct quic_cc *cc)
 }
 
 /* Return interval in nanoseconds between each datagram emission for a smooth pacing. */
-uint quic_cc_default_pacing_inter(const struct quic_cc *cc)
+uint64_t quic_cc_default_pacing_inter(const struct quic_cc *cc)
 {
 	struct quic_cc_path *path = container_of(cc, struct quic_cc_path, cc);
-	return path->loss.srtt * 1000000 / (path->cwnd / path->mtu + 1) + 1;
+	return (uint64_t)path->loss.srtt * 1000000 / (path->cwnd / path->mtu + 1) + 1;
 }
 
 /* Returns true if congestion window on path ought to be increased. */

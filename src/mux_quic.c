@@ -3279,7 +3279,7 @@ static int qcc_build_frms(struct qcc *qcc, struct list *qcs_failed)
 static void qcc_wakeup_pacing(struct qcc *qcc)
 {
 	/* Sleep to be able to reemit at least a single packet */
-	const int inter = qcc->tx.pacer.cc->algo->pacing_inter(qcc->tx.pacer.cc);
+	const uint64_t inter = qcc->tx.pacer.cc->algo->pacing_inter(qcc->tx.pacer.cc);
 	/* Convert nano to milliseconds rounded up, with 1ms as minimal value. */
 	const int expire = MAX((inter + 999999) / 1000000, 1);
 	qcc->pacing_task->expire = tick_add_ifset(now_ms, MS_TO_TICKS(expire));
