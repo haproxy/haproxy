@@ -189,8 +189,13 @@ Apart from the help page, the 100-continue and the 400/408 error responses,
 each response carries two informational headers, unless ?v=0 is set:
 
     X-req: time=<req-time> us
-    X-rsp: id=dummy, code=<code>, cache=<0|1>,[ chunked,] size=<size>,
+    X-rsp: id=<node>, code=<code>, cache=<0|1>,[ chunked,] size=<size>,
            time=<wait> us (<real-wait> real)
+
+<node> is the name set with the "node" keyword of the global section, so that
+the instance which responded may be identified, e.g. behind a load balancer. It
+is the host name by default, and may be set on the command line with -G,
+e.g. -G "node web1".
 
 <req-time> is the time in microseconds from the creation of the stream, once
 the request headers were received, to the end of the request, so it covers the
