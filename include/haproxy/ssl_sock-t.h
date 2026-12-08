@@ -85,6 +85,9 @@
 
 #define SSL_GF_ALL          (SSL_GF_BUNDLE|SSL_GF_SCTL|SSL_GF_OCSP|SSL_GF_OCSP_ISSUER|SSL_GF_KEY)
 
+extern const char *default_quic_ciphersuites;
+extern const char *default_quic_curves;
+
 /* ssl_methods versions */
 enum {
 	CONF_TLSV_NONE = 0,
