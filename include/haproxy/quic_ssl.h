@@ -33,7 +33,6 @@
 #include <haproxy/quic_ssl-t.h>
 #include <haproxy/ssl_sock-t.h>
 
-int ssl_quic_initial_ctx(struct bind_conf *bind_conf);
 SSL_CTX *ssl_quic_srv_new_ssl_ctx(void);
 int qc_alloc_ssl_sock_ctx(struct quic_conn *qc, void *target,
                           struct connection *conn);
