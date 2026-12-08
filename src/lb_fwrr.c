@@ -51,13 +51,9 @@ static void fwrr_set_server_status_down(struct server *srv)
 		/* server was already down */
 		goto out_update_backend;
 
-	for (i = 0; i < global.nbtgroups; i++) {
-		HA_RWLOCK_WRLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
-		fwrr_dequeue_srv(srv, i + 1);
-		fwrr_remove_from_tree(srv, i + 1);
-		HA_RWLOCK_WRUNLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
-	}
-
+	/* fwrr_get_next_server() reads srv_act and srv_bck under the tgroup
+	 * lock only, they must be updated before the trees are emptied.
+	 */
 	if (srv->flags & SRV_F_BACKUP) {
 		p->lbprm.fwrr.next_weight_bck -= srv->cur_eweight;
 		p->lbprm.tot_wbck = p->lbprm.fwrr.next_weight_bck;
@@ -81,6 +77,12 @@ static void fwrr_set_server_status_down(struct server *srv)
 		p->srv_act--;
 	}
 
+	for (i = 0; i < global.nbtgroups; i++) {
+		HA_RWLOCK_WRLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
+		fwrr_dequeue_srv(srv, i + 1);
+		fwrr_remove_from_tree(srv, i + 1);
+		HA_RWLOCK_WRUNLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
+	}
 
 out_update_backend:
 	/* check/update tot_used, tot_weight */
@@ -123,7 +125,6 @@ static void fwrr_set_server_status_up(struct server *srv)
 	if (srv->flags & SRV_F_BACKUP) {
 		p->lbprm.fwrr.next_weight_bck += srv->next_eweight;
 		next_weight = p->lbprm.tot_wbck = p->lbprm.fwrr.next_weight_bck;
-		p->srv_bck++;
 
 		if (!(p->options & PR_O_USE_ALL_BK)) {
 			if (!p->lbprm.fbck) {
@@ -144,7 +145,6 @@ static void fwrr_set_server_status_up(struct server *srv)
 	} else {
 		p->lbprm.fwrr.next_weight_act += srv->next_eweight;
 		next_weight = p->lbprm.tot_wact = p->lbprm.fwrr.next_weight_act;
-		p->srv_act++;
 	}
 
 	/* note that eweight cannot be 0 here */
@@ -156,6 +156,14 @@ static void fwrr_set_server_status_up(struct server *srv)
 		fwrr_queue_srv(srv, i + 1);
 		HA_RWLOCK_WRUNLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
 	}
+
+	/* fwrr_get_next_server() reads srv_act and srv_bck under the tgroup
+	 * lock only, they must be updated once the trees are filled.
+	 */
+	if (srv->flags & SRV_F_BACKUP)
+		p->srv_bck++;
+	else
+		p->srv_act++;
 
 out_update_backend:
 	/* check/update tot_used, tot_weight */
