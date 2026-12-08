@@ -2581,6 +2581,16 @@ void back_try_conn_req(struct stream *s)
 			else {
 				s->logs.t_queue = ns_to_ms(now_ns - s->logs.accept_ts);
 				sc->state = SC_ST_ASS;
+
+				/* process_srv_queue() stopped on its batch
+				 * limit, continue from here.
+				 */
+				srv = objt_server(s->target);
+				if (srv && HA_ATOMIC_LOAD(&srv->dequeue_more)) {
+					HA_ATOMIC_STORE(&srv->dequeue_more, 0);
+					if (may_dequeue_tasks(srv, s->be))
+						process_srv_queue(srv);
+				}
 			}
 			TRACE_STATE("dequeue connection request", STRM_EV_STRM_PROC|STRM_EV_CS_ST, s);
 			goto end;

@@ -511,6 +511,9 @@ int process_srv_queue(struct server *s)
 		HA_SPIN_UNLOCK(QUEUE_LOCK, &s->per_tgrp[cur_tgrp - 1].queue.lock);
 	}
 
+	if (done >= global.tune.maxpollevents)
+		HA_ATOMIC_STORE(&s->dequeue_more, 1);
+
 	if (done) {
 		_HA_ATOMIC_SUB(&p->totpend, done);
 		_HA_ATOMIC_ADD(&p->served, done);
