@@ -287,6 +287,11 @@ static int pendconn_process_next_strm(struct server *srv, struct proxy *px, int 
 	served = _HA_ATOMIC_LOAD(&srv->served);
 	maxconn = srv_dynamic_maxconn(srv);
 
+	if (srv->maxconn == 0) {
+		_HA_ATOMIC_INC(&srv->served);
+		got_it = 1;
+	}
+
 	while (served < maxconn && !got_it)
 		got_it = _HA_ATOMIC_CAS(&srv->served, &served, served + 1);
 
@@ -385,6 +390,7 @@ int process_srv_queue(struct server *s)
 	struct server *ref = s->track ? s->track : s;
 	struct proxy  *p = s->proxy;
 	long non_empty_tgids[(global.nbtgroups / LONGBITS) + 1];
+	int unlimited = s->maxconn == 0;
 	int maxconn;
 	int done = 0;
 	int px_ok;
@@ -432,7 +438,7 @@ int process_srv_queue(struct server *s)
 	 */
 	while (curgrpnb != 0
 	       && (done < global.tune.maxpollevents || !s->served) &&
-	       s->served < (maxconn = srv_dynamic_maxconn(s))) {
+	       (s->served < (maxconn = srv_dynamic_maxconn(s)) || unlimited)) {
 	       int self_served;
 	       int to_dequeue;
 
@@ -484,7 +490,7 @@ int process_srv_queue(struct server *s)
 		}
 
 		HA_SPIN_LOCK(QUEUE_LOCK, &s->per_tgrp[cur_tgrp - 1].queue.lock);
-		while (to_dequeue > 0 && s->served < maxconn) {
+		while (to_dequeue > 0 && (unlimited || s->served < maxconn)) {
 			/*
 			 * pendconn_process_next_strm() will increment
 			 * the served field, only if it is < maxconn.
