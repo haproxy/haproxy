@@ -643,6 +643,9 @@ static void fwlc_set_server_status_up(struct server *srv)
 		p->srv_act++;
 	}
 
+	/* fwlc_srv_reposition() needs a non-zero current weight */
+	srv_lb_commit_status(srv);
+
 	/* note that eweight cannot be 0 here */
 	fwlc_queue_srv(srv, srv->next_eweight);
 
