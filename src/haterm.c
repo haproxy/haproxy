@@ -132,6 +132,8 @@ static char common_chunk_resp[RESPSIZE];
 static unsigned int hs_active_streams;
 static char *random_resp;
 static int random_resp_len = RESPSIZE;
+/* node name reported in the X-rsp header */
+static char *node;
 
 /* Response time multipliers for the exponential distribution ("d=1"): entry
  * <i> is 1024 * -ln(1 - (i + 0.5) / 256), i.e. 1024 times the inverse of the
@@ -1040,10 +1042,15 @@ static int hstream_build_http_resp(struct hstream *hs)
 		goto err;
 	}
 
+	/* the id is the node name, the host name by default, so that the
+	 * instance which responded may be identified.
+	 */
 	chunk_reset(&trash);
-	if (!chunk_strcat(&trash, "id=dummy, code=")) {
+	if (!chunk_strcat(&trash, "id=") ||
+	    !chunk_strcat(&trash, node) ||
+	    !chunk_strcat(&trash, ", code=")) {
 		TRACE_ERROR("could not build x-rsp HTX header", HS_EV_HSTRM_RESP, hs);
-	    goto err;
+		goto err;
 	}
 
 	end = ultoa_o(hs->req_code, trash.area + trash.data, trash.size - trash.data);
@@ -1939,6 +1946,13 @@ static void hstream_fill_response(char *buf, size_t len)
 			buf[i] = '0' + i % 10;
 	}
 }
+
+/* Initialize the node name reported in the X-rsp header. */
+static void haterm_init_node(void)
+{
+	node = global.node ? global.node : "dummy";
+}
+INITCALL0(STG_INIT_2, haterm_init_node);
 
 /* Build the response buffers.
  * Return 1 if succeeded, -1 if failed.
