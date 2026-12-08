@@ -4343,7 +4343,7 @@ int ssl_quic_initial_ctx(struct bind_conf *bind_conf)
 
 /* Create an initial CTX used to start the SSL connection before switchctx */
 static int
-ssl_sock_initial_ctx(struct bind_conf *bind_conf)
+ssl_initial_ctx(struct bind_conf *bind_conf)
 {
 	SSL_CTX *ctx = NULL;
 	long options =
@@ -5983,27 +5983,6 @@ int ssl_sock_prep_srv_ctx_and_inst(const struct server *srv, SSL_CTX *ctx,
 
 	return cfgerr;
 }
-
-
-/*
- * Create an initial CTX used to start the SSL connections.
- * May be used by QUIC xprt which makes usage of SSL sessions initialized from SSL_CTXs.
- * Returns 0 if succeeded, or something >0 if not.
- */
-#ifdef USE_QUIC
-static int ssl_initial_ctx(struct bind_conf *bind_conf)
-{
-	if (bind_conf->xprt == xprt_get(XPRT_QUIC))
-		return ssl_quic_initial_ctx(bind_conf);
-	else
-		return ssl_sock_initial_ctx(bind_conf);
-}
-#else
-static int ssl_initial_ctx(struct bind_conf *bind_conf)
-{
-	return ssl_sock_initial_ctx(bind_conf);
-}
-#endif
 
 /* Walks down the two trees in bind_conf and prepares all certs. The pointer may
  * be NULL, in which case nothing is done. Returns the number of errors
