@@ -367,8 +367,7 @@ static inline void fwrr_dequeue_srv(struct server *s, int tgid)
 }
 
 /* queues a server into the appropriate group and tree depending on its
- * backup status, and ->npos. If the server is disabled, simply assign
- * it to the NULL tree.
+ * backup status, and ->npos.
  *
  * The lbprm's lock must be held. The server's lock is not used.
  */
@@ -389,10 +388,7 @@ static void fwrr_queue_srv(struct server *s, int tgid)
 	/* Delay everything which does not fit into the window and everything
 	 * which does not fit into the theoretical new window.
 	 */
-	if (!srv_willbe_usable(s)) {
-		fwrr_remove_from_tree(s, tgid);
-	}
-	else if (s->next_eweight <= 0 ||
+	if (s->next_eweight <= 0 ||
 	    s->per_tgrp[tgid - 1].npos >= 2 * grp->curr_weight ||
 	    s->per_tgrp[tgid - 1].npos >= grp->curr_weight + next_weight) {
 		/* put into next tree, and readjust npos in case we could
