@@ -7630,6 +7630,24 @@ static void srv_lb_propagate(struct server *s)
 	}
 }
 
+/* Let the backup servers of <px> take its queue. */
+static void srv_dequeue_to_backups(struct proxy *px)
+{
+	struct server *srv;
+
+	if (!(px->options & PR_O_USE_ALL_BK)) {
+		srv = px->lbprm.fbck;
+		if (srv)
+			process_srv_queue(srv);
+		return;
+	}
+
+	list_for_each_entry(srv, &px->servers, el_px) {
+		if (srv->flags & SRV_F_BACKUP)
+			process_srv_queue(srv);
+	}
+}
+
 /* directly update server state based on an operational change
  * (compare current and next state to know which transition to apply)
  *
@@ -8101,6 +8119,10 @@ static void srv_update_status(struct server *s, int type, int cause)
 	 * by some lb state change function), so we don't miss anything
 	 */
 	srv_lb_commit_status(s);
+
+	/* no active server left, the backups must now serve the queue */
+	if (s->proxy->srv_act == 0 && s->proxy->queueslength != 0)
+		srv_dequeue_to_backups(s->proxy);
 
 	/* check if server stats must be updated due the the server state change */
 	if (srv_prev_state != s->cur_state) {
