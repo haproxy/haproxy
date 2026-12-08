@@ -31,7 +31,6 @@
 /* Maximum reordering in packets. */
 #define QUIC_LOSS_PACKET_THRESHOLD         3
 #define QUIC_TIMER_GRANULARITY            1U /* 1ms   */
-#define QUIC_LOSS_INITIAL_RTT           333U /* 333ms */
 
 /* QUIC loss time threshold expressed an RTT multiplier
  * (QUIC_LOSS_TIME_THRESHOLD_MULTIPLICAND / QUIC_LOSS_TIME_THRESHOLD_DIVISOR)

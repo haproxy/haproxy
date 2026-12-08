@@ -7,6 +7,13 @@
 #endif
 
 
+/* Default RTT assumed for a path before the first RTT sample (RFC 9002 6.2.2) */
+#define QUIC_DFLT_CC_INITIAL_RTT         333 /* milliseconds */
+/* Maximum configurable initial RTT. The idle timer is armed for at least 3
+ * PTO, which is 9 times the initial RTT before the first RTT sample. This
+ * limit keeps this delay far below the maximum timer range.
+ */
+#define QUIC_MAX_CC_INITIAL_RTT     86400000 /* milliseconds */
 /* Default limit of loss detection on a single frame. If exceeded, connection is closed. */
 #define QUIC_DFLT_CC_MAX_FRAME_LOSS       10
 /* Default congestion window size. 480 kB, equivalent to the legacy value which was 30*bufsize */
@@ -38,6 +45,7 @@
 struct quic_tune {
 	struct {
 		uint cc_cubic_min_losses;
+		uint cc_initial_rtt;
 		uint cc_max_frame_loss;
 		size_t cc_max_win_size;
 		uint cc_reorder_ratio;
@@ -54,6 +62,7 @@ struct quic_tune {
 
 	struct {
 		uint cc_cubic_min_losses;
+		uint cc_initial_rtt;
 		uint cc_max_frame_loss;
 		size_t cc_max_win_size;
 		uint cc_reorder_ratio;

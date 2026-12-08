@@ -24,6 +24,7 @@
 
 struct quic_tune quic_tune = {
 	.fe = {
+		.cc_initial_rtt    = QUIC_DFLT_CC_INITIAL_RTT,
 		.cc_max_frame_loss = QUIC_DFLT_CC_MAX_FRAME_LOSS,
 		.cc_max_win_size   = QUIC_DFLT_CC_MAX_WIN_SIZE,
 		.cc_reorder_ratio  = QUIC_DFLT_CC_REORDER_RATIO,
@@ -37,6 +38,7 @@ struct quic_tune quic_tune = {
 		.opts = QUIC_TUNE_FE_SOCK_PER_CONN,
 	},
 	.be = {
+		.cc_initial_rtt    = QUIC_DFLT_CC_INITIAL_RTT,
 		.cc_max_frame_loss = QUIC_DFLT_CC_MAX_FRAME_LOSS,
 		.cc_max_win_size   = QUIC_DFLT_CC_MAX_WIN_SIZE,
 		.cc_reorder_ratio  = QUIC_DFLT_CC_REORDER_RATIO,
@@ -335,6 +337,16 @@ static int cfg_parse_quic_time(char **args, int section_type,
 		                                 &quic_tune.fe.max_idle_timeout;
 		*ptr = time;
 	}
+	else if (strcmp(suffix, "be.cc.initial-rtt") == 0 ||
+	         strcmp(suffix, "fe.cc.initial-rtt") == 0) {
+		uint *ptr = (suffix[0] == 'b') ? &quic_tune.be.cc_initial_rtt :
+		                                 &quic_tune.fe.cc_initial_rtt;
+		if (!time || time > QUIC_MAX_CC_INITIAL_RTT) {
+			memprintf(err, "'%s' expects a time between 1ms and 24h.", name);
+			return -1;
+		}
+		*ptr = time;
+	}
 	else {
 		memprintf(err, "'%s' keyword not handled (please report this bug).", args[0]);
 		ret = -1;
@@ -571,6 +583,7 @@ static struct cfg_kw_list cfg_kws = {ILH, {
 
 	{ CFG_GLOBAL, "tune.quic.fe.cc.cubic-min-losses", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.fe.cc.hystart", cfg_parse_quic_tune_on_off },
+	{ CFG_GLOBAL, "tune.quic.fe.cc.initial-rtt", cfg_parse_quic_time },
 	{ CFG_GLOBAL, "tune.quic.fe.cc.max-frame-loss", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.fe.cc.max-win-size", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.fe.cc.reorder-ratio", cfg_parse_quic_tune_setting },
@@ -587,6 +600,7 @@ static struct cfg_kw_list cfg_kws = {ILH, {
 
 	{ CFG_GLOBAL, "tune.quic.be.cc.cubic-min-losses", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.be.cc.hystart", cfg_parse_quic_tune_on_off },
+	{ CFG_GLOBAL, "tune.quic.be.cc.initial-rtt", cfg_parse_quic_time },
 	{ CFG_GLOBAL, "tune.quic.be.cc.max-frame-loss", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.be.cc.max-win-size", cfg_parse_quic_tune_setting },
 	{ CFG_GLOBAL, "tune.quic.be.cc.reorder-ratio", cfg_parse_quic_tune_setting },

@@ -2011,6 +2011,7 @@ The following keywords are supported in the "global" section :
    - tune.pt.zero-copy-forwarding
    - tune.quic.be.cc.cubic-min-losses
    - tune.quic.be.cc.hystart
+   - tune.quic.be.cc.initial-rtt
    - tune.quic.be.cc.max-frame-loss
    - tune.quic.be.cc.max-win-size
    - tune.quic.be.cc.reorder-ratio
@@ -2023,6 +2024,7 @@ The following keywords are supported in the "global" section :
    - tune.quic.be.tx.udp-gso
    - tune.quic.fe.cc.cubic-min-losses
    - tune.quic.fe.cc.hystart
+   - tune.quic.fe.cc.initial-rtt
    - tune.quic.fe.cc.max-frame-loss
    - tune.quic.fe.cc.max-win-size
    - tune.quic.fe.cc.reorder-ratio
@@ -5611,6 +5613,30 @@ tune.quic.fe.cc.hystart { on | off }
   Enables ('on') or disabled ('off') the HyStart++ (RFC 9406) algorithm for
   QUIC connections used as a replacement for the slow start phase of congestion
   control algorithms which may cause high packet loss. It is disabled by default.
+
+tune.quic.be.cc.initial-rtt <timeout>
+tune.quic.fe.cc.initial-rtt <timeout>
+  Sets the initial RTT of QUIC connections either on frontend or backend side.
+  This is the round-trip time assumed for the network path until a first RTT
+  sample is available. It follows the HAProxy time format and is expressed in
+  milliseconds. It must be between 1ms and 24h.
+
+  The first probe timeout (PTO) is derived from this value and is roughly three
+  times as long. It determines when the first packets of a connection are
+  retransmitted if the peer does not answer. The default value is the one
+  recommended by RFC 9002 and suits most deployments. A larger value prevents
+  spurious retransmissions during the handshake on paths known to have an RTT
+  of one second or more, such as deep space paths. A smaller value speeds up
+  the recovery of packets lost during the handshake on paths known to have a
+  short delay. A value smaller than the real RTT causes spurious
+  retransmissions, which on frontend side consume the anti-amplification
+  credit.
+
+  This setting only changes the estimate used before the first RTT sample. The
+  handshake must still complete within "timeout client-hs" on frontend side and
+  "timeout connect" on backend side.
+
+  The default value is 333ms.
 
 tune.quic.be.cc.max-frame-loss <number>
 tune.quic.fe.cc.max-frame-loss <number>

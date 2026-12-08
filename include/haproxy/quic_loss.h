@@ -32,11 +32,14 @@
 #include <haproxy/quic_conn-t.h>
 #include <haproxy/quic_tls-t.h>
 
-static inline void quic_loss_init(struct quic_loss *ql)
+/* Initialize <ql> loss information. <initial_rtt> is the RTT in milliseconds
+ * assumed for the path until a first RTT sample is available.
+ */
+static inline void quic_loss_init(struct quic_loss *ql, unsigned int initial_rtt)
 {
 	ql->latest_rtt = 0;
-	ql->srtt = QUIC_LOSS_INITIAL_RTT;
-	ql->rtt_var = QUIC_LOSS_INITIAL_RTT / 2;
+	ql->srtt = initial_rtt;
+	ql->rtt_var = initial_rtt / 2;
 	ql->rtt_min = 0;
 	ql->pto_count = 0;
 	ql->nb_lost_pkt = 0;
