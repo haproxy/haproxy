@@ -15,7 +15,7 @@ feature ignore_unknown_macro
 server s1 {
 	rxreq
 	txresp
-} -repeat 9 -start
+} -repeat 10 -start
 
 haproxy h1 -conf {
     global
@@ -41,6 +41,10 @@ haproxy h1 -conf {
 
 	# a non matching regex leaves the URI untouched
 	http-request replace-uri ^/nosuchprefix/(.*) /other/\1 if { url_param(t) -m str nomatch }
+
+	# map_regm uses the same back-references storage as the action, it
+	# must not alter the back-references of the regex
+	http-request replace-uri ^/(foo)(\?.*)$ "/\1-%[str(a.b),map_regm(${testdir}/map_regm_with_backref.map)]\2" if { url_param(t) -m str map }
 
 	# replace-path only sees the path, the query string is left aside
 	http-request replace-path (.*) /rp\1                   if { url_param(t) -m str path }
@@ -97,6 +101,13 @@ client c1d -connect ${h1_fe_sock} {
 	rxresp
 	expect resp.status == 200
 	expect resp.http.x-url == "/bar?t=nomatch"
+} -run
+
+client c1g -connect ${h1_fe_sock} {
+	txreq -url "/foo?t=map"
+	rxresp
+	expect resp.status == 200
+	expect resp.http.x-url == "/foo-a_AND_b?t=map"
 } -run
 
 client c1e -connect ${h1_fe_sock} {

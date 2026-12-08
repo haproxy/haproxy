@@ -538,10 +538,14 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	if (!istlen(uri))
 		goto leave;
 
+	/* The format must be evaluated before the regex execution because
+	 * some sample fetches or converters may rely on <pmatch> too (for
+	 * instance map_regm). So back-references would be lost.
+	 */
+	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
+
 	if (!regex_exec_match2(rule->arg.http.re, uri.ptr, uri.len, MAX_MATCH, pmatch, 0))
 		goto leave;
-
-	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
 
 	/* note: uri.ptr doesn't need to be zero-terminated because it will
 	 * only be used to pick pmatch references.
