@@ -147,6 +147,9 @@ static void fwrr_set_server_status_up(struct server *srv)
 		next_weight = p->lbprm.tot_wact = p->lbprm.fwrr.next_weight_act;
 	}
 
+	/* the lookup skips a server whose current weight is 0 */
+	srv_lb_commit_status(srv);
+
 	/* note that eweight cannot be 0 here */
 	for (i = 0; i < global.nbtgroups; i++) {
 		HA_RWLOCK_WRLOCK(LBPRM_LOCK, &p->per_tgrp[i].lbprm.fwrr.lock);
