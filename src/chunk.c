@@ -203,10 +203,34 @@ struct buffer *get_larger_trash_chunk(struct buffer *chk)
  */
 static int alloc_trash_buffers(int bufsize)
 {
-	chunk_init(&trash, my_realloc2(trash.area, bufsize), bufsize);
+	size_t keep;
+	char *area;
+
+	keep = MIN(bufsize, trash_size);
 	trash_size = bufsize;
-	trash_buf1 = (char *)my_realloc2(trash_buf1, bufsize);
-	trash_buf2 = (char *)my_realloc2(trash_buf2, bufsize);
+
+	/* for each of trash, trash_buf1, trash_buf2, perform an aligned realloc(),
+	 * i.e. alloc new, copy if both old and new valid, free old.
+	 */
+	area = ha_aligned_zalloc(64, bufsize);
+	if (area && trash.area)
+		memcpy(area, trash.area, keep);
+	ha_aligned_free(trash.area);
+	chunk_init(&trash, area, bufsize);
+
+	area = ha_aligned_zalloc(64, bufsize);
+	if (area && trash_buf1)
+		memcpy(area, trash_buf1, keep);
+	ha_aligned_free(trash_buf1);
+	trash_buf1 = area;
+
+
+	area = ha_aligned_zalloc(64, bufsize);
+	if (area && trash_buf2)
+		memcpy(area, trash_buf2, keep);
+	ha_aligned_free(trash_buf2);
+	trash_buf2 = area;
+
 	return trash.area && trash_buf1 && trash_buf2;
 }
 
@@ -222,9 +246,9 @@ static int alloc_large_trash_buffers(int bufsize)
 
 	BUG_ON(trash_large.area && large_trash_buf1 && large_trash_buf2);
 
-	chunk_init(&trash_large, my_realloc2(trash_large.area, bufsize), bufsize);
-	large_trash_buf1 = (char *)my_realloc2(large_trash_buf1, bufsize);
-	large_trash_buf2 = (char *)my_realloc2(large_trash_buf2, bufsize);
+	chunk_init(&trash_large, ha_aligned_zalloc(64, bufsize), bufsize);
+	large_trash_buf1 = (char *)ha_aligned_zalloc(64, bufsize);
+	large_trash_buf2 = (char *)ha_aligned_zalloc(64, bufsize);
 	return trash_large.area && large_trash_buf1 && large_trash_buf2;
 }
 
@@ -240,9 +264,9 @@ static int alloc_small_trash_buffers(int bufsize)
 
 	BUG_ON(trash_small.area && small_trash_buf1 && small_trash_buf2);
 
-	chunk_init(&trash_small, my_realloc2(trash_small.area, bufsize), bufsize);
-	small_trash_buf1 = (char *)my_realloc2(small_trash_buf1, bufsize);
-	small_trash_buf2 = (char *)my_realloc2(small_trash_buf2, bufsize);
+	chunk_init(&trash_small, ha_aligned_zalloc(64, bufsize), bufsize);
+	small_trash_buf1 = (char *)ha_aligned_zalloc(64, bufsize);
+	small_trash_buf2 = (char *)ha_aligned_zalloc(64, bufsize);
 	return trash_small.area && small_trash_buf1 && small_trash_buf2;
 }
 
@@ -255,17 +279,17 @@ static int alloc_trash_buffers_per_thread()
 
 static void free_trash_buffers_per_thread()
 {
-	chunk_destroy(&trash);
-	ha_free(&trash_buf2);
-	ha_free(&trash_buf1);
+	ha_aligned_free(trash.area); chunk_drop(&trash);
+	ha_aligned_free(trash_buf2); trash_buf1 = NULL;
+	ha_aligned_free(trash_buf1); trash_buf2 = NULL;
 
-	chunk_destroy(&trash_large);
-	ha_free(&large_trash_buf2);
-	ha_free(&large_trash_buf1);
+	ha_aligned_free(trash_large.area); chunk_drop(&trash_large);
+	ha_aligned_free(large_trash_buf2); large_trash_buf2 = NULL;
+	ha_aligned_free(large_trash_buf1); large_trash_buf1 = NULL;
 
-	chunk_destroy(&trash_small);
-	ha_free(&small_trash_buf2);
-	ha_free(&small_trash_buf1);
+	ha_aligned_free(trash_small.area); chunk_drop(&trash_small);
+	ha_aligned_free(small_trash_buf2); small_trash_buf2 = NULL;
+	ha_aligned_free(small_trash_buf1); small_trash_buf1 = NULL;
 }
 
 /* Initialize the trash buffers. It returns 0 if an error occurred. */
