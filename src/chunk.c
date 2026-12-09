@@ -280,24 +280,27 @@ int init_trash_buffers(int first)
 
 	BUG_ON(!first && pool_used(pool_head_trash) > 0); /* we tried to keep a trash buffer after reinit the pool */
 	pool_destroy(pool_head_trash);
-	pool_head_trash = create_pool("trash",
-				      sizeof(struct buffer) + global.tune.bufsize,
-				      MEM_F_EXACT);
+	pool_head_trash = create_aligned_pool("trash",
+		                              sizeof(struct buffer) + global.tune.bufsize,
+		                              64,
+		                              MEM_F_EXACT);
 	if (!pool_head_trash || !alloc_trash_buffers(global.tune.bufsize))
 		return 0;
 
 	if (!first && global.tune.bufsize_large) {
-		pool_head_large_trash = create_pool("large_trash",
-						    sizeof(struct buffer) + global.tune.bufsize_large,
-						    MEM_F_EXACT);
+		pool_head_large_trash = create_aligned_pool("large_trash",
+		                                            sizeof(struct buffer) + global.tune.bufsize_large,
+		                                            64,
+		                                            MEM_F_EXACT);
 		if (!pool_head_large_trash)
 			return 0;
 	}
 
 	if (!first && global.tune.bufsize_small) {
-		pool_head_small_trash = create_pool("small_trash",
-						    sizeof(struct buffer) + global.tune.bufsize_small,
-						    MEM_F_EXACT);
+		pool_head_small_trash = create_aligned_pool("small_trash",
+		                                            sizeof(struct buffer) + global.tune.bufsize_small,
+		                                            64,
+		                                            MEM_F_EXACT);
 		if (!pool_head_small_trash)
 			return 0;
 	}
