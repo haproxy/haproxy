@@ -909,9 +909,11 @@ int http_header_match2(const char *hdr, const char *end,
  */
 char *http_find_hdr_value_end(char *s, const char *e)
 {
-	int quoted, qdpair;
+	char *quoted;
+	int qdpair;
 
-	quoted = qdpair = 0;
+	quoted = NULL;
+	qdpair = 0;
 
 #ifdef HA_UNALIGNED_LE
 	/* speedup: skip everything not a comma nor a double quote */
@@ -929,14 +931,27 @@ char *http_find_hdr_value_end(char *s, const char *e)
 			break; // found a comma or a quote
 	}
 #endif
+ restart:
 	for (; s < e; s++) {
 		if (qdpair)                    qdpair = 0;
 		else if (quoted) {
 			if (*s == '\\')        qdpair = 1;
-			else if (*s == '"')    quoted = 0;
+			else if (*s == '"')    quoted = NULL;
 		}
-		else if (*s == '"')            quoted = 1;
+		else if (*s == '"')            quoted = s;
 		else if (*s == ',')            return s;
+	}
+
+	if (quoted) {
+		/* not cool, we found an isolated quote. In this case we
+		 * consider it as part of the value it follows, as we're not
+		 * in front a quoted pair strictly speaking, and we restart
+		 * looking for a comma after it. This can only happen once,
+		 * restarting from last isolated quote.
+		 */
+		s = quoted + 1;
+		quoted = NULL;
+		goto restart;
 	}
 	return s;
 }

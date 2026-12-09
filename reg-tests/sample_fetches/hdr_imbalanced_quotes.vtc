@@ -1,0 +1,177 @@
+varnishtest "Header value splitting with imbalanced quotes"
+
+# This tests how header values are split on commas when the header contains
+# an isolated double quote, as may happen when a front proxy blindly appends
+# its value to an X-Forwarded-For header received with an open quote. The
+# isolated quote must be taken as part of the value it is in, and the commas
+# that follow must still delimit values, so that the last value (the one
+# appended by the previous proxy) can still be retrieved. Balanced quotes
+# keep protecting the commas they enclose.
+
+feature ignore_unknown_macro
+
+haproxy h1 -conf {
+    global
+    .if feature(THREAD)
+        thread-groups 1
+    .endif
+
+    defaults
+        mode http
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe
+        bind "fd@${fe}"
+        http-request set-var(txn.cnt)  req.hdr_cnt(x)
+        http-request set-var(txn.v1)   req.hdr(x,1)
+        http-request set-var(txn.v2)   req.hdr(x,2)
+        http-request set-var(txn.v3)   req.hdr(x,3)
+        http-request set-var(txn.last) req.hdr(x)
+        http-request set-var(txn.ip)   req.hdr_ip(x-forwarded-for)
+        http-request return status 200
+        http-after-response set-header x-cnt  "%[var(txn.cnt)]"
+        http-after-response set-header x-v1   "<%[var(txn.v1)]>"
+        http-after-response set-header x-v2   "<%[var(txn.v2)]>"
+        http-after-response set-header x-v3   "<%[var(txn.v3)]>"
+        http-after-response set-header x-last "<%[var(txn.last)]>"
+        http-after-response set-header x-ip   "<%[var(txn.ip)]>"
+} -start
+
+# isolated quote as a value on its own
+client c1 -connect ${h1_fe_sock} {
+    txreq -hdr {x: 1.2.3.4, ", 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "3"
+    expect resp.http.x-v1   == "<1.2.3.4>"
+    expect resp.http.x-v2   == {<">}
+    expect resp.http.x-v3   == "<5.6.7.8>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# isolated quote at the end of a value
+client c2 -connect ${h1_fe_sock} {
+    txreq -hdr {x: 1.2.3.4", 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   == {<1.2.3.4">}
+    expect resp.http.x-v2   == "<5.6.7.8>"
+    expect resp.http.x-v3   == "<>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# balanced quotes still protect the commas they enclose
+client c3 -connect ${h1_fe_sock} {
+    txreq -hdr {x: "a, b", c}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   == {<"a, b">}
+    expect resp.http.x-v2   == "<c>"
+    expect resp.http.x-last == "<c>"
+} -run
+
+# a balanced pair followed by an isolated quote: only the last one is isolated
+client c4 -connect ${h1_fe_sock} {
+    txreq -hdr {x: a", b", c", d}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "3"
+    expect resp.http.x-v1   == {<a", b">}
+    expect resp.http.x-v2   == {<c">}
+    expect resp.http.x-v3   == "<d>"
+    expect resp.http.x-last == "<d>"
+} -run
+
+# an escaped quote does not close a quoted string, the opening one is isolated
+client c5 -connect ${h1_fe_sock} {
+    txreq -hdr {x: "a\", b}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   ~ {^<"a.">$}
+    expect resp.http.x-v2   == "<b>"
+    expect resp.http.x-last == "<b>"
+} -run
+
+# a backslash is only special inside a quoted string, so a value ending
+# with a backslash does not escape the comma that follows it. Other products
+# might be fooled by this, so let's make sure we're not. Note that vtest
+# interprets backslashes in expect strings, hence the regex with '.'.
+client c8 -connect ${h1_fe_sock} {
+    txreq -hdr {x: 1.2.3.4\, 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   ~ {^<1.2.3.4.>$}
+    expect resp.http.x-v2   == "<5.6.7.8>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# isolated backslash as a value on its own
+client c9 -connect ${h1_fe_sock} {
+    txreq -hdr {x: 1.2.3.4, \, 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "3"
+    expect resp.http.x-v1   == "<1.2.3.4>"
+    expect resp.http.x-v2   ~ {^<.>$}
+    expect resp.http.x-v3   == "<5.6.7.8>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# a backslash before a quote outside of a quoted string does not escape it,
+# so the quote is isolated and the comma after it still delimits values
+client c10 -connect ${h1_fe_sock} {
+    txreq -hdr {x: 1.2.3.4\", 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   ~ {^<1.2.3.4.">$}
+    expect resp.http.x-v2   == "<5.6.7.8>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# backslash-comma after an isolated quote: the comma looked escaped while in
+# the quoted string, but it delimits values once the quote is found isolated
+client c11 -connect ${h1_fe_sock} {
+    txreq -hdr {x: "1.2.3.4\, 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-cnt  == "2"
+    expect resp.http.x-v1   ~ {^<"1.2.3.4.>$}
+    expect resp.http.x-v2   == "<5.6.7.8>"
+    expect resp.http.x-last == "<5.6.7.8>"
+} -run
+
+# the last address of a corrupted X-Forwarded-For can still be extracted
+client c6 -connect ${h1_fe_sock} {
+    txreq -hdr {x-forwarded-for: 1.2.3.4", 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-ip == "<5.6.7.8>"
+} -run
+
+client c7 -connect ${h1_fe_sock} {
+    txreq -hdr {x-forwarded-for: 1.2.3.4, ", 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-ip == "<5.6.7.8>"
+} -run
+
+client c12 -connect ${h1_fe_sock} {
+    txreq -hdr {x-forwarded-for: 1.2.3.4\, 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-ip == "<5.6.7.8>"
+} -run
+
+client c13 -connect ${h1_fe_sock} {
+    txreq -hdr {x-forwarded-for: "1.2.3.4\, 5.6.7.8}
+    rxresp
+    expect resp.status == 200
+    expect resp.http.x-ip == "<5.6.7.8>"
+} -run
