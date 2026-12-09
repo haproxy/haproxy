@@ -81,6 +81,7 @@ THREAD_LOCAL struct buffer trash_small = { };
 struct buffer *get_trash_chunk(void)
 {
 	char *trash_buf;
+	char **canary;
 
 	if (trash_chunk == &trash_chunk1) {
 		trash_chunk = &trash_chunk2;
@@ -90,6 +91,11 @@ struct buffer *get_trash_chunk(void)
 		trash_chunk = &trash_chunk1;
 		trash_buf = trash_buf1;
 	}
+
+	/* check that the pointer at the top hasn't been tampered with */
+	canary = (char **)(trash_buf + ((trash_size + sizeof(void *) - 1) & -sizeof(void *)));
+	BUG_ON(*canary != trash_buf, "Overwritten trash detected.");
+
 	*trash_buf = 0;
 	chunk_init(trash_chunk, trash_buf, trash_size);
 	return trash_chunk;
@@ -102,6 +108,7 @@ struct buffer *get_trash_chunk(void)
 struct buffer *get_large_trash_chunk(void)
 {
 	char *large_trash_buf;
+	char **canary;
 
 	if (!large_trash_size)
 		return NULL;
@@ -114,6 +121,11 @@ struct buffer *get_large_trash_chunk(void)
 		large_trash_chunk = &large_trash_chunk1;
 		large_trash_buf = large_trash_buf1;
 	}
+
+	/* check that the pointer at the top hasn't been tampered with */
+	canary = (char **)(large_trash_buf + ((large_trash_size + sizeof(void *) - 1) & -sizeof(void *)));
+	BUG_ON(*canary != large_trash_buf, "Overwritten large_trash detected.");
+
 	*large_trash_buf = 0;
 	chunk_init(large_trash_chunk, large_trash_buf, large_trash_size);
 	return large_trash_chunk;
@@ -126,6 +138,7 @@ struct buffer *get_large_trash_chunk(void)
 struct buffer *get_small_trash_chunk(void)
 {
 	char *small_trash_buf;
+	char **canary;
 
 	if (!small_trash_size)
 		return NULL;
@@ -138,6 +151,11 @@ struct buffer *get_small_trash_chunk(void)
 		small_trash_chunk = &small_trash_chunk1;
 		small_trash_buf = small_trash_buf1;
 	}
+
+	/* check that the pointer at the top hasn't been tampered with */
+	canary = (char **)(small_trash_buf + ((small_trash_size + sizeof(void *) - 1) & -sizeof(void *)));
+	BUG_ON(*canary != small_trash_buf, "Overwritten small_trash detected.");
+
 	*small_trash_buf = 0;
 	chunk_init(small_trash_chunk, small_trash_buf, small_trash_size);
 	return small_trash_chunk;
@@ -200,9 +218,12 @@ struct buffer *get_larger_trash_chunk(struct buffer *chk)
 
 /* (re)allocates the trash buffers. Returns 0 in case of failure. It is
  * possible to call this function multiple times if the trash size changes.
+ * It adds an aligned sizeof(void*) at the end to permit to store an aligned
+ * pointer that is invisible to the trash (not reported in trash_size).
  */
 static int alloc_trash_buffers(int bufsize)
 {
+	size_t alloc_size = (bufsize + 2 * sizeof(void *) - 1) & -sizeof(void *);
 	size_t keep;
 	char *area;
 
@@ -212,22 +233,31 @@ static int alloc_trash_buffers(int bufsize)
 	/* for each of trash, trash_buf1, trash_buf2, perform an aligned realloc(),
 	 * i.e. alloc new, copy if both old and new valid, free old.
 	 */
-	area = ha_aligned_zalloc(64, bufsize);
-	if (area && trash.area)
-		memcpy(area, trash.area, keep);
+	area = ha_aligned_zalloc(64, alloc_size);
+	if (area) {
+		if (trash.area)
+			memcpy(area, trash.area, keep);
+		*(char **)(area + alloc_size - sizeof(void*)) = area;
+	}
 	ha_aligned_free(trash.area);
 	chunk_init(&trash, area, bufsize);
 
-	area = ha_aligned_zalloc(64, bufsize);
-	if (area && trash_buf1)
-		memcpy(area, trash_buf1, keep);
+	area = ha_aligned_zalloc(64, alloc_size);
+	if (area) {
+		if (trash_buf1)
+			memcpy(area, trash_buf1, keep);
+		*(char **)(area + alloc_size - sizeof(void*)) = area;
+	}
 	ha_aligned_free(trash_buf1);
 	trash_buf1 = area;
 
 
-	area = ha_aligned_zalloc(64, bufsize);
-	if (area && trash_buf2)
-		memcpy(area, trash_buf2, keep);
+	area = ha_aligned_zalloc(64, alloc_size);
+	if (area) {
+		if (trash_buf2)
+			memcpy(area, trash_buf2, keep);
+		*(char **)(area + alloc_size - sizeof(void*)) = area;
+	}
 	ha_aligned_free(trash_buf2);
 	trash_buf2 = area;
 
@@ -240,15 +270,26 @@ static int alloc_trash_buffers(int bufsize)
  */
 static int alloc_large_trash_buffers(int bufsize)
 {
+	size_t alloc_size = (bufsize + 2 * sizeof(void *) - 1) & -sizeof(void *);
+
 	large_trash_size = bufsize;
 	if (!large_trash_size)
 		return 1;
 
 	BUG_ON(trash_large.area && large_trash_buf1 && large_trash_buf2);
 
-	chunk_init(&trash_large, ha_aligned_zalloc(64, bufsize), bufsize);
-	large_trash_buf1 = (char *)ha_aligned_zalloc(64, bufsize);
-	large_trash_buf2 = (char *)ha_aligned_zalloc(64, bufsize);
+	chunk_init(&trash_large, ha_aligned_zalloc(64, alloc_size), bufsize);
+	if (trash_large.area)
+		*(char **)(trash_large.area + alloc_size - sizeof(void*)) = trash_large.area;
+
+	large_trash_buf1 = (char *)ha_aligned_zalloc(64, alloc_size);
+	if (large_trash_buf1)
+		*(char **)(large_trash_buf1 + alloc_size - sizeof(void*)) = large_trash_buf1;
+
+	large_trash_buf2 = (char *)ha_aligned_zalloc(64, alloc_size);
+	if (large_trash_buf2)
+		*(char **)(large_trash_buf2 + alloc_size - sizeof(void*)) = large_trash_buf2;
+
 	return trash_large.area && large_trash_buf1 && large_trash_buf2;
 }
 
@@ -258,15 +299,26 @@ static int alloc_large_trash_buffers(int bufsize)
  */
 static int alloc_small_trash_buffers(int bufsize)
 {
+	size_t alloc_size = (bufsize + 2 * sizeof(void *) - 1) & -sizeof(void *);
+
 	small_trash_size = bufsize;
 	if (!small_trash_size)
 		return 1;
 
 	BUG_ON(trash_small.area && small_trash_buf1 && small_trash_buf2);
 
-	chunk_init(&trash_small, ha_aligned_zalloc(64, bufsize), bufsize);
-	small_trash_buf1 = (char *)ha_aligned_zalloc(64, bufsize);
-	small_trash_buf2 = (char *)ha_aligned_zalloc(64, bufsize);
+	chunk_init(&trash_small, ha_aligned_zalloc(64, alloc_size), bufsize);
+	if (trash_small.area)
+		*(char **)(trash_small.area + alloc_size - sizeof(void*)) = trash_small.area;
+
+	small_trash_buf1 = (char *)ha_aligned_zalloc(64, alloc_size);
+	if (small_trash_buf1)
+		*(char **)(small_trash_buf1 + alloc_size - sizeof(void*)) = small_trash_buf1;
+
+	small_trash_buf2 = (char *)ha_aligned_zalloc(64, alloc_size);
+	if (small_trash_buf2)
+		*(char **)(small_trash_buf2 + alloc_size - sizeof(void*)) = small_trash_buf2;
+
 	return trash_small.area && small_trash_buf1 && small_trash_buf2;
 }
 
