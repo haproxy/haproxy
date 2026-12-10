@@ -593,10 +593,14 @@ static inline void _task_instant_wakeup(struct task *t, unsigned int f, const st
 #endif
 	}
 
-	if (thr < 0)
+	if (thr < 0) {
+		_HA_ATOMIC_INC(&th_ctx->tasks_in_list);
 		__tasklet_wakeup_here((struct tasklet *)t);
-	else
+	}
+	else {
+		_HA_ATOMIC_INC(&ha_thread_ctx[thr].tasks_in_list);
 		__tasklet_wakeup_on((struct tasklet *)t, thr);
+	}
 }
 
 /* schedules tasklet <tl> to run immediately after the current one is done
