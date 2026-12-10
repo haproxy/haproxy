@@ -14,6 +14,12 @@ server s1 {
 	expect req.http.x-h == "b+A"
 	expect req.http.x-v == "b+A,d+A"
 	txresp
+
+	accept
+	rxreq
+	expect req.url == "/r"
+	expect req.http.x-r == "A\\orig"
+	txresp
 } -start
 
 haproxy h1 -conf {
@@ -68,10 +74,10 @@ client c4 -connect ${h1_fe_sock} {
 	expect resp.status == 500
 } -run
 
-# A back-reference from the configuration consumed by a sample is rejected
-# too: the trailing backslash turns "\1" into "\\" followed by "1".
+# A trailing backslash from a sample is copied as-is and does not consume
+# the back-reference from the configuration.
 client c5 -connect ${h1_fe_sock} {
 	txreq -url "/r" -hdr "x-in: A\\" -hdr "x-r: orig"
 	rxresp
-	expect resp.status == 500
+	expect resp.status == 200
 } -run

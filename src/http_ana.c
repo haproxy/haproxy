@@ -2803,7 +2803,7 @@ static enum rule_result http_req_restrict_header_names(struct stream *s, struct 
  * values are evaluated one by one. It returns 0 on success and -1 on error.
  */
 int http_replace_hdrs(struct stream* s, struct htx *htx, struct ist name,
-		     const char *str, struct my_regex *re, int full)
+		     const char *str, struct my_regex *re, int full, unsigned int repl_flags)
 {
 	struct http_hdr_ctx ctx;
 
@@ -2814,11 +2814,11 @@ int http_replace_hdrs(struct stream* s, struct htx *htx, struct ist name,
 		if (!regex_exec_match2(re, ctx.value.ptr, ctx.value.len, MAX_MATCH, pmatch, 0))
 			continue;
 
-		output->data = exp_replace(output->area, output->size, ctx.value.ptr, str, pmatch);
+		output->data = exp_replace(output->area, output->size, ctx.value.ptr, str, pmatch, repl_flags);
 		if (output->data == -1)
 			return -1;
 
-		/* exp_replace() decodes "\xHH" sequences, and <str> may contain
+		/* exp_replace() may decode "\xHH" sequences, and <str> may contain
 		 * sample expansions carrying client data. Never let the result
 		 * reintroduce CR, LF or NUL into a header value.
 		 */

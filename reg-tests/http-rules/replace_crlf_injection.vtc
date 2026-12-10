@@ -1,4 +1,4 @@
-varnishtest "replace-* actions must not decode CR/LF/NUL from sample expansions"
+varnishtest "replace-* actions must not decode \\xHH sequences from sample expansions"
 
 # The replace-header, replace-value, replace-uri, replace-path and
 # replace-pathq actions build their replacement string with the log-format
@@ -6,10 +6,10 @@ varnishtest "replace-* actions must not decode CR/LF/NUL from sample expansions"
 # When the format string embeds a client-controlled sample, a client could
 # send the literal text "\x0d\x0a" (which is valid in a header value) and
 # have it decoded into a real CRLF after parsing, splitting the request
-# forwarded to an HTTP/1 server. The rewrite must fail instead.
+# forwarded to an HTTP/1 server. Now only back-references are interpreted
+# by these actions, so such sequences are forwarded as-is.
 #
-# "\xHH" sequences written in the configuration itself keep working as long
-# as they do not produce a forbidden character.
+# "\xHH" sequences decoded by the configuration parser keep working.
 
 feature ignore_unknown_macro
 
@@ -18,6 +18,31 @@ server s1 {
 	expect req.url == "/ok"
 	expect req.http.x-t == "orig-A"
 	expect req.http.x-cfg == "orig-AB"
+	txresp
+
+	accept
+	rxreq
+	expect req.url == "/hdr"
+	expect req.http.x-t == "orig-A\\x0d\\x0a\\x0d\\x0aGET /smuggled HTTP/1.1\\x0d\\x0aHost: x"
+	txresp
+
+	accept
+	rxreq
+	expect req.url == "/val"
+	expect req.http.x-v == "one-A\\x0d\\x0aX-Injected: 1,two-A\\x0d\\x0aX-Injected: 1"
+	expect req.http.x-injected == <undef>
+	txresp
+
+	accept
+	rxreq
+	expect req.url == "/p1\\x0d\\x0aX-Injected:1"
+	expect req.http.x-injected == <undef>
+	txresp
+
+	accept
+	rxreq
+	expect req.url == "/nul"
+	expect req.http.x-t == "orig-A\\x00B"
 	txresp
 } -start
 
@@ -52,30 +77,30 @@ client c1 -connect ${h1_fe_sock} {
 	expect resp.status == 200
 } -run
 
-# replace-header: the decoded CRLF must not reach the server.
+# replace-header: the CRLF must not be decoded.
 client c2 -connect ${h1_fe_sock} {
 	txreq -url "/hdr" -hdr "x-in: A\\x0d\\x0a\\x0d\\x0aGET /smuggled HTTP/1.1\\x0d\\x0aHost: x" -hdr "x-t: orig"
 	rxresp
-	expect resp.status == 500
+	expect resp.status == 200
 } -run
 
 # replace-value: same, one comma-delimited value at a time.
 client c3 -connect ${h1_fe_sock} {
 	txreq -url "/val" -hdr "x-in: A\\x0d\\x0aX-Injected: 1" -hdr "x-v: one, two"
 	rxresp
-	expect resp.status == 500
+	expect resp.status == 200
 } -run
 
 # replace-path: the request line must not be split either.
 client c4 -connect ${h1_fe_sock} {
-	txreq -url "/p1" -hdr "x-in: \\x0d\\x0aX-Injected: 1"
+	txreq -url "/p1" -hdr "x-in: \\x0d\\x0aX-Injected:1"
 	rxresp
-	expect resp.status == 500
+	expect resp.status == 200
 } -run
 
-# A NUL byte is rejected too.
+# Nor a NUL byte.
 client c5 -connect ${h1_fe_sock} {
 	txreq -url "/nul" -hdr "x-in: A\\x00B" -hdr "x-t: orig"
 	rxresp
-	expect resp.status == 500
+	expect resp.status == 200
 } -run

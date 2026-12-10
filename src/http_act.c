@@ -547,7 +547,7 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	/* Back-references must only come from the configuration, never
 	 * from the sample expansions.
 	 */
-	if (exp_replace_count_backrefs(replace->area) != rule->arg.http.i)
+	if (exp_replace_count_backrefs(replace->area, EXP_REPL_F_BACKREF_ONLY) != rule->arg.http.i)
 		goto fail_rewrite;
 
 	if (!regex_exec_match2(rule->arg.http.re, uri.ptr, uri.len, MAX_MATCH, pmatch, 0))
@@ -556,13 +556,13 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	/* note: uri.ptr doesn't need to be zero-terminated because it will
 	 * only be used to pick pmatch references.
 	 */
-	len = exp_replace(output->area, output->size, uri.ptr, replace->area, pmatch);
+	len = exp_replace(output->area, output->size, uri.ptr, replace->area, pmatch, EXP_REPL_F_BACKREF_ONLY);
 	if (len == -1)
 		goto fail_rewrite;
 
-	/* exp_replace() decodes "\xHH" sequences, and the format string may
-	 * contain sample expansions carrying client data. Never let the result
-	 * reintroduce CR, LF or NUL into the request line.
+	/* The format string may contain sample expansions carrying client
+	 * data. Never let the result reintroduce CR, LF or NUL into the
+	 * request line.
 	 */
 	if (http_header_has_forbidden_char(ist2(output->area, len), output->area))
 		goto fail_rewrite;
@@ -655,7 +655,7 @@ static enum act_parse_ret parse_replace_uri(const char **args, int *orig_arg, st
 		return ACT_RET_PRS_ERR;
 	}
 	/* number of back-references, checked at runtime against the format output */
-	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg + 1]);
+	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg + 1], EXP_REPL_F_BACKREF_ONLY);
 
 	(*orig_arg) += 2;
 	return ACT_RET_PRS_OK;
@@ -1756,10 +1756,11 @@ static enum act_return http_action_replace_header(struct act_rule *rule, struct 
 	/* Back-references must only come from the configuration, never
 	 * from the sample expansions.
 	 */
-	if (exp_replace_count_backrefs(replace->area) != rule->arg.http.i)
+	if (exp_replace_count_backrefs(replace->area, EXP_REPL_F_BACKREF_ONLY) != rule->arg.http.i)
 		goto fail_rewrite;
 
-	r = http_replace_hdrs(s, htx, rule->arg.http.str, replace->area, rule->arg.http.re, (rule->action == 0));
+	r = http_replace_hdrs(s, htx, rule->arg.http.str, replace->area, rule->arg.http.re, (rule->action == 0),
+			      EXP_REPL_F_BACKREF_ONLY);
 	if (r == -1)
 		goto fail_rewrite;
 
@@ -1845,7 +1846,7 @@ static enum act_parse_ret parse_http_replace_header(const char **args, int *orig
 		return ACT_RET_PRS_ERR;
 	}
 	/* number of back-references, checked at runtime against the format output */
-	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg]);
+	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg], EXP_REPL_F_BACKREF_ONLY);
 
 	*orig_arg = cur_arg + 1;
 	return ACT_RET_PRS_OK;

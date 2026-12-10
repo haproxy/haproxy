@@ -28,13 +28,22 @@ THREAD_LOCAL regmatch_t pmatch[MAX_MATCH];  /* rm_so, rm_eo for regular expressi
 THREAD_LOCAL pcre2_match_data *local_pcre2_match = NULL;
 #endif
 
-int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, const regmatch_t *matches)
+/* Copies <str> into <dst> (of size <dst_size>), replacing the back-references
+ * ("\<digit>") by the corresponding matches of <src> found in <matches>.
+ * "\xHH" sequences are replaced by the corresponding byte and any other
+ * character preceded by a backslash is copied without the backslash. With
+ * EXP_REPL_F_BACKREF_ONLY set in <flags>, only back-references are interpreted:
+ * any other backslash is copied as-is. The output is null-terminated. It returns
+ * its length on success, or -1 on error.
+ */
+int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, const regmatch_t *matches, unsigned int flags)
 {
 	char *old_dst = dst;
 	char* dst_end = dst + dst_size;
 
 	while (*str) {
-		if (*str == '\\') {
+		if (*str == '\\' &&
+		    (!(flags & EXP_REPL_F_BACKREF_ONLY) || isdigit((unsigned char)str[1]))) {
 			str++;
 			if (!*str)
 				return -1;
@@ -97,10 +106,10 @@ int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, co
 }
 
 /* Returns the number of back-references ("\0" to "\9") found in the
- * replacement string <str>, parsing it exactly as exp_replace() does. A
- * truncated escape sequence stops the parsing.
+ * replacement string <str>, parsing it exactly as exp_replace() does with the
+ * same <flags>. A truncated escape sequence stops the parsing.
  */
-int exp_replace_count_backrefs(const char *str)
+int exp_replace_count_backrefs(const char *str, unsigned int flags)
 {
 	int count = 0;
 
@@ -111,6 +120,8 @@ int exp_replace_count_backrefs(const char *str)
 			break;
 		if (isdigit((unsigned char)*str))
 			count++;
+		else if (flags & EXP_REPL_F_BACKREF_ONLY)
+			continue; /* backslash copied as-is, <str> is the next char */
 		else if (*str == 'x') {
 			/* skip 'x' and the two hex digits */
 			if (!*++str || !*++str)

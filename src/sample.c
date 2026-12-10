@@ -3596,7 +3596,7 @@ static int sample_conv_regsub(const struct arg *arg_p, struct sample *smp, void 
 		if (!output)
 			break;
 
-		max = exp_replace(output->area, output->size, start, arg_p[1].data.str.area, pmatch);
+		max = exp_replace(output->area, output->size, start, arg_p[1].data.str.area, pmatch, EXP_REPL_F_NONE);
 		if ((int)max < 0) {
 			free_trash_chunk(output);
 			break;

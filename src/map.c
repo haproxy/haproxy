@@ -235,7 +235,7 @@ static int sample_conv_map(const struct arg *arg_p, struct sample *smp, void *pr
 				len = exp_replace(str->area, str->size,
 				                  tmptrash->area,
 				                  pat->data->u.str.area,
-				                  pmatch);
+				                  pmatch, EXP_REPL_F_NONE);
 				free_trash_chunk(tmptrash);
 
 				if (len == -1)

@@ -6602,7 +6602,7 @@ __LJMP static inline int hlua_http_rep_hdr(lua_State *L, struct http_msg *msg, i
 		WILL_LJMP(luaL_argerror(L, 3, "invalid regex"));
 
 	htx = htxbuf(&msg->chn->buf);
-	http_replace_hdrs(chn_strm(msg->chn), htx, ist2(name, name_len), value, re, full);
+	http_replace_hdrs(chn_strm(msg->chn), htx, ist2(name, name_len), value, re, full, EXP_REPL_F_NONE);
 	regex_free(re);
 	return 0;
 }

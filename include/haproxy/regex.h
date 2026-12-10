@@ -45,8 +45,12 @@ extern THREAD_LOCAL pcre2_match_data *local_pcre2_match;
  * The function return 1 is success case, else return 0 and err is filled.
  */
 struct my_regex *regex_comp(const char *str, int cs, int cap, char **err);
-int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, const regmatch_t *matches);
-int exp_replace_count_backrefs(const char *str);
+/* exp_replace() flags */
+#define EXP_REPL_F_NONE          0x00000000
+#define EXP_REPL_F_BACKREF_ONLY  0x00000001 /* only interpret back-references ("\<digit>") */
+
+int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, const regmatch_t *matches, unsigned int flags);
+int exp_replace_count_backrefs(const char *str, unsigned int flags);
 const char *check_replace_string(const char *str);
 int regex_exec_match(const struct my_regex *preg, const char *subject,
                      size_t nmatch, regmatch_t pmatch[], int flags);
