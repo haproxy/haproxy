@@ -544,6 +544,12 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	 */
 	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
 
+	/* Back-references must only come from the configuration, never
+	 * from the sample expansions.
+	 */
+	if (exp_replace_count_backrefs(replace->area) != rule->arg.http.i)
+		goto fail_rewrite;
+
 	if (!regex_exec_match2(rule->arg.http.re, uri.ptr, uri.len, MAX_MATCH, pmatch, 0))
 		goto leave;
 
@@ -648,6 +654,8 @@ static enum act_parse_ret parse_replace_uri(const char **args, int *orig_arg, st
 		rule->arg.http.re = NULL; /* release_http_action() would free it again */
 		return ACT_RET_PRS_ERR;
 	}
+	/* number of back-references, checked at runtime against the format output */
+	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg + 1]);
 
 	(*orig_arg) += 2;
 	return ACT_RET_PRS_OK;
@@ -1745,6 +1753,12 @@ static enum act_return http_action_replace_header(struct act_rule *rule, struct 
 
 	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
 
+	/* Back-references must only come from the configuration, never
+	 * from the sample expansions.
+	 */
+	if (exp_replace_count_backrefs(replace->area) != rule->arg.http.i)
+		goto fail_rewrite;
+
 	r = http_replace_hdrs(s, htx, rule->arg.http.str, replace->area, rule->arg.http.re, (rule->action == 0));
 	if (r == -1)
 		goto fail_rewrite;
@@ -1830,6 +1844,8 @@ static enum act_parse_ret parse_http_replace_header(const char **args, int *orig
 		rule->arg.http.re = NULL; /* release_http_action() would free it again */
 		return ACT_RET_PRS_ERR;
 	}
+	/* number of back-references, checked at runtime against the format output */
+	rule->arg.http.i = exp_replace_count_backrefs(args[cur_arg]);
 
 	*orig_arg = cur_arg + 1;
 	return ACT_RET_PRS_OK;

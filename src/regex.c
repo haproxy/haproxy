@@ -96,6 +96,31 @@ int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, co
 	return dst - old_dst;
 }
 
+/* Returns the number of back-references ("\0" to "\9") found in the
+ * replacement string <str>, parsing it exactly as exp_replace() does. A
+ * truncated escape sequence stops the parsing.
+ */
+int exp_replace_count_backrefs(const char *str)
+{
+	int count = 0;
+
+	while (*str) {
+		if (*str++ != '\\')
+			continue;
+		if (!*str)
+			break;
+		if (isdigit((unsigned char)*str))
+			count++;
+		else if (*str == 'x') {
+			/* skip 'x' and the two hex digits */
+			if (!*++str || !*++str)
+				break;
+		}
+		str++;
+	}
+	return count;
+}
+
 /* returns NULL if the replacement string <str> is valid, or the pointer to the first error */
 const char *check_replace_string(const char *str)
 {

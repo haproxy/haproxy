@@ -1,0 +1,77 @@
+varnishtest "replace-* actions must not interpret back-references from sample expansions"
+
+# The replace-header, replace-value, replace-uri, replace-path and
+# replace-pathq actions build their replacement string with the log-format
+# engine, then pass it to exp_replace(), which interprets "\0" to "\9"
+# back-references. Back-references must only come from the configuration.
+# When a sample expansion adds or removes some, the rewrite must fail.
+
+feature ignore_unknown_macro
+
+server s1 {
+	rxreq
+	expect req.url == "/u/b+A"
+	expect req.http.x-h == "b+A"
+	expect req.http.x-v == "b+A,d+A"
+	txresp
+} -start
+
+haproxy h1 -conf {
+    global
+    .if feature(THREAD)
+        thread-groups 1
+    .endif
+
+    defaults
+	mode http
+	timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+	timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+	timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe
+	bind "fd@${fe}"
+	http-request replace-header x-h (.*)-(.*) \2+%[req.hdr(x-in)]
+	http-request replace-value  x-v (.*)-(.*) \2+%[req.hdr(x-in)]
+	http-request replace-uri    ^/u/(.*)-(.*) /u/\2+%[req.hdr(x-in)]   if { path_beg /u/ }
+	http-request replace-header x-r (.*) %[req.hdr(x-in)]\1
+	default_backend be
+
+    backend be
+	server s1 ${s1_addr}:${s1_port}
+} -start
+
+# Control: back-references from the configuration only.
+client c1 -connect ${h1_fe_sock} {
+	txreq -url "/u/a-b" -hdr "x-in: A" -hdr "x-h: a-b" -hdr "x-v: a-b, c-d"
+	rxresp
+	expect resp.status == 200
+} -run
+
+# replace-header: a back-reference added by a sample is rejected.
+client c2 -connect ${h1_fe_sock} {
+	txreq -url "/h" -hdr "x-in: \\1" -hdr "x-h: a-b"
+	rxresp
+	expect resp.status == 500
+} -run
+
+# replace-value: same.
+client c3 -connect ${h1_fe_sock} {
+	txreq -url "/v" -hdr "x-in: \\1" -hdr "x-v: a-b, c-d"
+	rxresp
+	expect resp.status == 500
+} -run
+
+# replace-uri: same.
+client c4 -connect ${h1_fe_sock} {
+	txreq -url "/u/a-b" -hdr "x-in: \\1"
+	rxresp
+	expect resp.status == 500
+} -run
+
+# A back-reference from the configuration consumed by a sample is rejected
+# too: the trailing backslash turns "\1" into "\\" followed by "1".
+client c5 -connect ${h1_fe_sock} {
+	txreq -url "/r" -hdr "x-in: A\\" -hdr "x-r: orig"
+	rxresp
+	expect resp.status == 500
+} -run

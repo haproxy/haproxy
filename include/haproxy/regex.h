@@ -46,6 +46,7 @@ extern THREAD_LOCAL pcre2_match_data *local_pcre2_match;
  */
 struct my_regex *regex_comp(const char *str, int cs, int cap, char **err);
 int exp_replace(char *dst, unsigned int dst_size, char *src, const char *str, const regmatch_t *matches);
+int exp_replace_count_backrefs(const char *str);
 const char *check_replace_string(const char *str);
 int regex_exec_match(const struct my_regex *preg, const char *subject,
                      size_t nmatch, regmatch_t pmatch[], int flags);
