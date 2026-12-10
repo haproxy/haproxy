@@ -342,12 +342,14 @@ static inline void task_drop_running(struct task *t, unsigned int f)
 			_task_queue(t, NULL);
 			new_state &= ~TASK_WOKEN_WQ;
 		}
-		if (new_state & TASK_WOKEN_ANY)
+		/* a killed task is queued so that the scheduler frees it */
+		if (new_state & (TASK_WOKEN_ANY | TASK_KILLED))
 			new_state |= TASK_QUEUED;
 
-
-		if ((new_state & TASK_QUEUED) || cur_tid >= 0 || task_in_wq(t) ||
-		    __task_get_current_owner(cur_tid) != tid)
+		if (new_state & TASK_QUEUED)
+			new_tid = __task_get_new_tid_field(cur_tid);
+		else if (cur_tid >= 0 || task_in_wq(t) ||
+			 __task_get_current_owner(cur_tid) != tid)
 			new_tid = cur_tid;
 		else
 			new_tid = -1;
