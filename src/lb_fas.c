@@ -58,21 +58,6 @@ static inline void fas_queue_srv(struct server *s)
 	eb32_insert(s->lb_tree, &s->lb_node);
 }
 
-/* Re-position the server in the FS tree after it has been assigned one
- * connection or after it has released one. Note that it is possible that
- * the server has been moved out of the tree due to failed health-checks.
- * The lbprm's lock will be used.
- */
-static void fas_srv_reposition(struct server *s)
-{
-	HA_RWLOCK_WRLOCK(LBPRM_LOCK, &s->proxy->lbprm.lock);
-	if (s->lb_tree) {
-		fas_dequeue_srv(s);
-		fas_queue_srv(s);
-	}
-	HA_RWLOCK_WRUNLOCK(LBPRM_LOCK, &s->proxy->lbprm.lock);
-}
-
 /* This function updates the server trees according to server <srv>'s new
  * state. It should be called when server <srv>'s status changes to down.
  * It is not important whether the server was already down or not. It is not
@@ -345,8 +330,6 @@ static struct lb_ops lb_fas_ops = {ILH,
 	.set_server_status_up   = fas_set_server_status_up,
 	.set_server_status_down = fas_set_server_status_down,
 	.update_server_eweight  = fas_update_server_weight,
-	.server_take_conn       = fas_srv_reposition,
-	.server_drop_conn       = fas_srv_reposition,
 };
 
 INITCALL1(STG_REGISTER, lb_ops_register, &lb_fas_ops);
