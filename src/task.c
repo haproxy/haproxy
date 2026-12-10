@@ -230,13 +230,15 @@ void __task_wakeup(struct task *t)
 
 	if (unlikely(_HA_ATOMIC_LOAD(&t->state) & TASK_RT)) {
 		/* real-time tasks must be super rare; they are woken up as tasklets. */
-		if (thr < 0 || thr == tid) {
-			_HA_ATOMIC_INC(&th_ctx->tasks_in_list);
-			__tasklet_wakeup_here((struct tasklet *)t);
-		}
-		else {
+#ifdef USE_THREAD
+		if (thr != tid) {
 			_HA_ATOMIC_INC(&ha_thread_ctx[thr].tasks_in_list);
 			__tasklet_wakeup_on((struct tasklet *)t, thr);
+		} else
+#endif
+		{
+			_HA_ATOMIC_INC(&th_ctx->tasks_in_list);
+			__tasklet_wakeup_here((struct tasklet *)t);
 		}
 		return;
 	}
