@@ -129,6 +129,22 @@ void tasklet_kill(struct tasklet *t)
 	}
 }
 
+/* Returns the class of the local list <tl> must be queued into. */
+static inline int tasklet_local_class(const struct tasklet *tl)
+{
+	if (tl->state & TASK_HEAVY)
+		return TL_HEAVY;
+	if (unlikely(tl->state & TASK_RT))
+		return TL_RT;
+	if (tl->state & TASK_SELF_WAKING)
+		return TL_BULK;
+	if ((struct task *)tl == th_ctx->current && !(tl->state & TASK_WOKEN_ANY))
+		return TL_BULK;
+	if (th_ctx->current_queue < 0)
+		return TL_URGENT;
+	return TL_NORMAL;
+}
+
 /* Do not call this one, please use tasklet_wakeup_here() instead, as this one
  * is the slow path of tasklet_wakeup_here() which performs some preliminary
  * checks and sets TASK_QUEUED before calling this one. It is only permitted to
@@ -137,36 +153,17 @@ void tasklet_kill(struct tasklet *t)
  */
 void __tasklet_wakeup_here(struct tasklet *tl)
 {
+	int queue;
+
 	BUG_ON_HOT(tl->tid != -1 && tl->tid != tid && tl->tid != -2 - tid);
 
 	if (_HA_ATOMIC_LOAD(&th_ctx->flags) & TH_FL_TASK_PROFILING)
 		tl->wake_date = now_mono_time();
 
 	/* this tasklet runs on the caller thread */
-	if (tl->state & TASK_HEAVY) {
-		LIST_APPEND(&th_ctx->tasklets[TL_HEAVY], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_HEAVY;
-	}
-	else if (unlikely(tl->state & TASK_RT)) {
-		LIST_APPEND(&th_ctx->tasklets[TL_RT], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_RT;
-	}
-	else if (tl->state & TASK_SELF_WAKING) {
-		LIST_APPEND(&th_ctx->tasklets[TL_BULK], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_BULK;
-	}
-	else if ((struct task *)tl == th_ctx->current && !(tl->state & TASK_WOKEN_ANY)) {
-		LIST_APPEND(&th_ctx->tasklets[TL_BULK], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_BULK;
-	}
-	else if (th_ctx->current_queue < 0) {
-		LIST_APPEND(&th_ctx->tasklets[TL_URGENT], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_URGENT;
-	}
-	else {
-		LIST_APPEND(&th_ctx->tasklets[TL_NORMAL], &tl->list);
-		th_ctx->tl_class_mask |= 1 << TL_NORMAL;
-	}
+	queue = tasklet_local_class(tl);
+	LIST_APPEND(&th_ctx->tasklets[queue], &tl->list);
+	th_ctx->tl_class_mask |= 1 << queue;
 	_HA_ATOMIC_INC(&th_ctx->rq_total);
 }
 
@@ -192,18 +189,23 @@ void __tasklet_wakeup_on(struct tasklet *tl, int thr)
  */
 struct list *__tasklet_wakeup_after(struct list *head, struct tasklet *tl)
 {
+	int queue;
+
 	BUG_ON(tl->tid >= 0 && tid != tl->tid);
+
+	if (_HA_ATOMIC_LOAD(&th_ctx->flags) & TH_FL_TASK_PROFILING)
+		tl->wake_date = now_mono_time();
 
 	/* this tasklet runs on the caller thread */
 	if (!head) {
-		__tasklet_wakeup_here(tl);
+		queue = tasklet_local_class(tl);
+		LIST_INSERT(&th_ctx->tasklets[queue], &tl->list);
+		th_ctx->tl_class_mask |= 1 << queue;
 	}
 	else {
-		if (_HA_ATOMIC_LOAD(&th_ctx->flags) & TH_FL_TASK_PROFILING)
-			tl->wake_date = now_mono_time();
 		LIST_APPEND(head, &tl->list);
-		_HA_ATOMIC_INC(&th_ctx->rq_total);
 	}
+	_HA_ATOMIC_INC(&th_ctx->rq_total);
 	return &tl->list;
 }
 
