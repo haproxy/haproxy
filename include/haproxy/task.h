@@ -775,7 +775,7 @@ static inline void task_destroy(struct task *t)
 	if (!t)
 		return;
 
-	if (t->tid != tid) {
+	if (__task_get_current_owner(t->tid) != tid) {
 		task_kill(t);
 		return;
 	}
