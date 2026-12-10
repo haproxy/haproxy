@@ -868,14 +868,25 @@ void stream_free(struct stream *s)
  * is critical to ensure that a response may always flow and will never block a
  * server from releasing a connection. Returns 0 in case of failure, non-zero
  * otherwise.
+ *
+ * On failure, the stream is blocked for an internal reason, the client and the
+ * server are not responsible for that. So the I/O timeouts must not expire in
+ * the mean time. The backend SC is flagged as waiting for a buffer and the
+ * frontend SC is flagged as not willing to read. These flags disable the read
+ * timeouts of both SCs, and the last read activity will be refreshed once they
+ * are removed (on the next I/O event or once the buffer is allocated).
  */
 static int stream_alloc_work_buffer(struct stream *s)
 {
 	if (b_alloc(&s->res.buf, DB_CHANNEL | ((s->flags & SF_MAYALLOC) ? DB_F_NOQUEUE : 0))) {
 		s->flags &= ~SF_MAYALLOC;
+		/* no-op if the SC was not waiting for a buffer */
+		sc_have_buff(s->scb);
 		return 1;
 	}
 
+	sc_need_buff(s->scb);
+	sc_wont_read(s->scf);
 	b_requeue(DB_CHANNEL, &s->buffer_wait);
 	return 0;
 }
