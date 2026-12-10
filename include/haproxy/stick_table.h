@@ -406,12 +406,15 @@ static inline int stkctr_inc_bytes_in_ctr(struct stkctr *stkctr, unsigned long l
 	if (!ts)
 		return 0;
 
-	HA_RWLOCK_WRLOCK(STK_SESS_LOCK, &ts->lock);
 	ptr1 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_IN_CNT);
+	ptr2 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_IN_RATE);
+	if (!ptr1 && !ptr2)
+		return 1;
+
+	HA_RWLOCK_WRLOCK(STK_SESS_LOCK, &ts->lock);
 	if (ptr1)
 		stktable_data_cast(ptr1, std_t_ull) += bytes;
 
-	ptr2 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_IN_RATE);
 	if (ptr2)
 		update_freq_ctr_period(&stktable_data_cast(ptr2, std_t_frqp),
 				       stkctr->table->data_arg[STKTABLE_DT_BYTES_IN_RATE].u,
@@ -438,12 +441,15 @@ static inline int stkctr_inc_bytes_out_ctr(struct stkctr *stkctr, unsigned long 
 	if (!ts)
 		return 0;
 
-	HA_RWLOCK_WRLOCK(STK_SESS_LOCK, &ts->lock);
 	ptr1 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_OUT_CNT);
+	ptr2 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_OUT_RATE);
+	if (!ptr1 && !ptr2)
+		return 1;
+
+	HA_RWLOCK_WRLOCK(STK_SESS_LOCK, &ts->lock);
 	if (ptr1)
 		stktable_data_cast(ptr1, std_t_ull) += bytes;
 
-	ptr2 = stktable_data_ptr(stkctr->table, ts, STKTABLE_DT_BYTES_OUT_RATE);
 	if (ptr2)
 		update_freq_ctr_period(&stktable_data_cast(ptr2, std_t_frqp),
 				       stkctr->table->data_arg[STKTABLE_DT_BYTES_OUT_RATE].u,
