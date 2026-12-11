@@ -178,7 +178,7 @@ void rhttp_notify_preconn_err(struct listener *l)
 	}
 
 	/* Rearm a new preconnect attempt. */
-	l->rx.rhttp.task->expire = MS_TO_TICKS(now_ms + 1000);
+	l->rx.rhttp.task->expire = tick_add(now_ms, MS_TO_TICKS(1000));
 	task_queue(l->rx.rhttp.task);
 }
 
@@ -289,8 +289,8 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 
 		/* On success task will be woken up by H2 mux after reversal. */
 		l->rx.rhttp.task->expire = conn && tick_isset(srv->proxy->timeout.connect) ?
-		  tick_add_ifset(now_ms, srv->proxy->timeout.connect) :
-		  MS_TO_TICKS(now_ms + 1000);
+		  tick_add(now_ms, srv->proxy->timeout.connect) :
+		  tick_add(now_ms, MS_TO_TICKS(1000));
 	}
 
 	return task;
