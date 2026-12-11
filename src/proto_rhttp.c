@@ -267,10 +267,10 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 				conn_free(conn);
 			}
 
-			/* conn_free() must report preconnect failure using rhttp_notify_preconn_err(). */
-			BUG_ON(l->rx.rhttp.pend_conn);
-
-			l->rx.rhttp.task->expire = TICKS_TO_MS(now_ms);
+			/* conn_free() must report preconnect failure using rhttp_notify_preconn_err(),
+			 * and schedule a retry attempt after some delay.
+			 */
+			BUG_ON(l->rx.rhttp.pend_conn || !tick_isset(task->expire));
 		}
 		else {
 			/* Spurious receiver task woken up despite pend_conn not ready/on error. */
@@ -287,6 +287,14 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 	}
 	else {
 		struct server *srv = l->rx.rhttp.srv;
+
+		/* Only instantiate a new connection once the retry delay has elapsed;
+		 * skip this check on startup/resume and after thread migration.
+		 */
+		if (!(state & (TASK_WOKEN_INIT|TASK_WOKEN_MSG))) {
+			if (!tick_is_expired(task->expire, now_ms))
+				return task;
+		}
 
 		/* Attempt a new thread migration unless we just changed. */
 		if (!(state & TASK_WOKEN_MSG)) {
