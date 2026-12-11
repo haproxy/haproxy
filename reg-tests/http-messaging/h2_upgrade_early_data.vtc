@@ -1,0 +1,130 @@
+# A protocol upgrade request from an H2 client (Extended CONNECT) ends at its
+# headers. Tunneled data may be received before the server response. When they
+# are forwarded with the request to an H1 server, they must be blocked waiting
+# for the response: sent once the tunnel is established or skipped if it is
+# rejected. They must not trigger a processing error.
+#
+# To be sure the early data are forwarded with the request, the request
+# analysis is delayed until they were received (the request headers are far
+# smaller than 1024 bytes in HTX). req.len is stored in a variable to avoid
+# the warning about L6 sample fetches used in ACLs on HTTP proxies. So WAIT_END
+# is used to wait for more data, until the inspect-delay expiration.
+#
+# "webtransport" is used instead of "websocket" to not deal with the websocket
+# key, generated and validated by haproxy for H2 to H1 websocket upgrades.
+
+varnishtest "Early tunneled data after an H2 protocol upgrade request to an H1 server"
+feature ignore_unknown_macro
+
+# The tunnel is established
+server s1 {
+	rxreq
+	expect req.method == "GET"
+	expect req.http.upgrade == "webtransport"
+	expect req.bodylen == 0
+	txresp -status 101 -hdr "connection: upgrade" -hdr "upgrade: webtransport" -nolen
+	recv 1024
+	send "tunnel response"
+} -start
+
+# The tunnel is rejected. The early data must be skipped and the connection can
+# be reused for the next request.
+server s2 {
+	rxreq
+	expect req.method == "GET"
+	expect req.http.upgrade == "webtransport"
+	expect req.bodylen == 0
+	txresp -status 403 -body "denied"
+
+	rxreq
+	expect req.method == "GET"
+	expect req.url == "/next"
+	expect req.bodylen == 0
+	txresp -status 200 -body "next"
+} -start
+
+haproxy hap -conf {
+    global
+    .if feature(THREAD)
+        thread-groups 1
+    .endif
+
+    defaults
+	mode http
+	timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+	timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+	timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    listen fe1
+	bind "fd@${fe1}" proto h2
+	tcp-request inspect-delay "${HAPROXY_TEST_TIMEOUT-5s}"
+	tcp-request content set-var(txn.len) req.len
+	tcp-request content accept if { var(txn.len) -m int ge 1024 }
+	tcp-request content reject if WAIT_END
+	server s1 "${s1_addr}:${s1_port}"
+
+    listen fe2
+	bind "fd@${fe2}" proto h2
+	http-reuse always
+	tcp-request inspect-delay "${HAPROXY_TEST_TIMEOUT-5s}"
+	tcp-request content set-var(txn.len) req.len
+	tcp-request content accept if { var(txn.len) -m int ge 1024 } || { path /next }
+	tcp-request content reject if WAIT_END
+	server s2 "${s2_addr}:${s2_port}"
+} -start
+
+client c1 -connect ${hap_fe1_sock} {
+	txpri
+	stream 0 {
+		txsettings
+		rxsettings
+		txsettings -ack
+		rxsettings
+	} -run
+
+	stream 1 {
+		txreq -req "CONNECT" -scheme "http" -url "/" \
+		  -hdr ":authority" "127.0.0.1" \
+		  -hdr ":protocol" "webtransport" \
+		  -nostrend
+		rxwinup
+		txdata -datalen 1024 -nostrend
+		rxwinup
+		rxhdrs
+		expect resp.status == 200
+		rxdata
+		expect frame.data == "tunnel response"
+	} -run
+} -run
+
+client c2 -connect ${hap_fe2_sock} {
+	txpri
+	stream 0 {
+		txsettings
+		rxsettings
+		txsettings -ack
+		rxsettings
+	} -run
+
+	stream 1 {
+		txreq -req "CONNECT" -scheme "http" -url "/" \
+		  -hdr ":authority" "127.0.0.1" \
+		  -hdr ":protocol" "webtransport" \
+		  -nostrend
+		rxwinup
+		txdata -datalen 1024 -nostrend
+		rxwinup
+		rxhdrs
+		expect resp.status == 403
+		rxdata
+		expect frame.data == "denied"
+	} -run
+
+	stream 3 {
+		txreq -url "/next" -hdr ":authority" "127.0.0.1"
+		rxhdrs
+		expect resp.status == 200
+		rxdata
+		expect frame.data == "next"
+	} -run
+} -run

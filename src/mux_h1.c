@@ -3776,8 +3776,10 @@ full:
 
 /* Process HTX blocks in DONE state. There is noting more to send here but some
  * blocks may still be there: NOOP blocks, but only one can carry the EOM flag,
- * or RAW_DATA blocks after a tunnel rejection (on backend side, EOM seen and
- * response in done state). All other blocks are rejected with an error.
+ * or RAW_DATA blocks on backend side once the EOM was seen. Such data are
+ * skipped after a tunnel rejection (response in done state). Before the
+ * response, output processing is blocked waiting for it. All other blocks are
+ * rejected with an error.
  * Return the number of bytes consumed, at most <count>, or zero if nothing was
  * done or on error.
  */
@@ -3809,9 +3811,20 @@ static size_t h1_make_done(struct h1s *h1s, struct htx *htx, size_t count)
 		}
 		else if (type == HTX_BLK_RAW_DATA) {
 			if (!(h1c->flags & H1C_F_IS_BACK) ||
-			    !(h1s->flags & H1S_F_EOM_SENT) ||
-			    h1s->res.state != H1_MSG_DONE)
+			    !(h1s->flags & H1S_F_EOM_SENT))
 				goto error;
+
+			if (h1s->res.state != H1_MSG_DONE) {
+				/* Tunneled data received before the server
+				 * response (e.g. early data after a protocol
+				 * upgrade request). Output processing is
+				 * blocked waiting for the response. The tunnel
+				 * will be established or the data skipped.
+				 */
+				h1s->flags |= H1S_F_TX_BLK;
+				TRACE_STATE("tunneled data waiting for the response", H1_EV_TX_DATA|H1_EV_H1S_BLK, h1c->conn, h1s);
+				goto end;
+			}
 
 			if (vlen > count)
 				vlen = count;
