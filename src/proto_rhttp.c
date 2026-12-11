@@ -288,7 +288,8 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 	else {
 		struct server *srv = l->rx.rhttp.srv;
 
-		if ((state & TASK_WOKEN_ANY) != TASK_WOKEN_MSG) {
+		/* Attempt a new thread migration unless we just changed. */
+		if (!(state & TASK_WOKEN_MSG)) {
 			unsigned int new_tid = select_thread(l);
 			if (new_tid != tid) {
 				task_migrate(l->rx.rhttp.task, new_tid);
