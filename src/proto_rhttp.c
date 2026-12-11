@@ -53,6 +53,13 @@ struct protocol proto_rhttp = {
 	.receivers      = LIST_HEAD_INIT(proto_rhttp.receivers),
 };
 
+/* Creates a new reversible connection using <srv> as target and which will be
+ * attached to <l> on reversal. On success, the <l> rhttp task timer is armed
+ * using connect timeout to ensure any connection attempt failure will be
+ * detected.
+ *
+ * Returns the newly instantiated connection or NULL on internal error.
+ */
 static struct connection *new_reverse_conn(struct listener *l, struct server *srv)
 {
 	struct connection *conn = conn_new(srv);
@@ -126,6 +133,11 @@ static struct connection *new_reverse_conn(struct listener *l, struct server *sr
 		if (conn_install_mux_be(conn, NULL, sess, NULL) < 0)
 			goto err;
 	}
+
+	/* Use timeout connect to detect a failing connection attempt. */
+	l->rx.rhttp.task->expire = tick_isset(srv->proxy->timeout.connect) ?
+	  tick_add(now_ms, srv->proxy->timeout.connect) :
+	  tick_add(now_ms, MS_TO_TICKS(1000));
 
 	return conn;
 
@@ -264,9 +276,13 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 			/* Spurious receiver task woken up despite pend_conn not ready/on error. */
 			BUG_ON(!(conn->flags & CO_FL_ACT_REVERSING));
 
+			/* Deactivate task first, will be rearmed if a new
+			 * reversible conn is setup via accept_conn callback.
+			 */
+			l->rx.rhttp.task->expire = TICK_ETERNITY;
+
 			/* A connection is ready to be accepted. */
 			listener_accept(l);
-			l->rx.rhttp.task->expire = TICK_ETERNITY;
 		}
 	}
 	else {
@@ -286,11 +302,9 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 		 */
 		conn = new_reverse_conn(l, srv);
 		l->rx.rhttp.pend_conn = conn;
-
-		/* On success task will be woken up by H2 mux after reversal. */
-		l->rx.rhttp.task->expire = conn && tick_isset(srv->proxy->timeout.connect) ?
-		  tick_add(now_ms, srv->proxy->timeout.connect) :
-		  tick_add(now_ms, MS_TO_TICKS(1000));
+		/* Reschedule a retry in case of alloc failure. */
+		if (!conn)
+			l->rx.rhttp.task->expire = tick_add(now_ms, MS_TO_TICKS(1000));
 	}
 
 	return task;
@@ -451,6 +465,7 @@ struct connection *rhttp_accept_conn(struct listener *l, int *status)
 			/* No need to use a new thread, use the opportunity to alloc the connection right now. */
 			l->rx.rhttp.pend_conn = new_reverse_conn(l, l->rx.rhttp.srv);
 			if (!l->rx.rhttp.pend_conn) {
+				/* Retry handled by listener machinery, no task timer needed here. */
 				*status = CO_AC_PAUSE;
 				return NULL;
 			}
