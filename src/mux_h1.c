@@ -884,6 +884,18 @@ static inline void h1s_set_se_eoi_cond(struct h1s *h1s, const struct h1m *h1m)
 		se_fl_set(h1s->sd, SE_FL_EOI);
 }
 
+/* Returns 1 if the H1 stream is a frontend stream with a pending tunnel attempt
+ * (CONNECT or protocol upgrade request fully received while the response is
+ * not received yet). Otherwise, 0 is returned. In that case, any data received
+ * from the client are tunneled data.
+ */
+static inline int h1s_is_tunnel_attempt(const struct h1s *h1s)
+{
+	return (!(h1s->h1c->flags & H1C_F_IS_BACK) &&
+		h1s->req.state == H1_MSG_DONE && h1s->res.state < H1_MSG_DONE &&
+		(h1s->meth == HTTP_METH_CONNECT || (h1s->req.flags & H1_MF_CONN_UPG)));
+}
+
 /* returns non-zero if there are input data pending for stream h1s. */
 static inline size_t h1s_data_pending(const struct h1s *h1s)
 {
@@ -1173,7 +1185,7 @@ static int h1s_must_shut_conn(struct h1s *h1s)
 		TRACE_STATE("keep connection alive (UPGRADING)", H1_EV_STRM_SHUT, h1c->conn, h1s);
 		ret = 0;
 	}
-	else if (!(h1c->flags & H1C_F_IS_BACK) && h1s->req.state != H1_MSG_DONE && h1s->res.state == H1_MSG_DONE) {
+	else if (!(h1c->flags & H1C_F_IS_BACK) && h1s->req.state < H1_MSG_DONE && h1s->res.state == H1_MSG_DONE) {
 		TRACE_STATE("defer shutdown to drain request first", H1_EV_STRM_SHUT, h1c->conn, h1s);
 		ret = 0;
 	}
@@ -2340,6 +2352,19 @@ static size_t h1_process_demux(struct h1c *h1c, struct buffer *buf, size_t count
 					break;
 				}
 				h1_set_tunnel_mode(h1s);
+			}
+			else if (!(h1m->flags & H1_MF_RESP) && h1s_is_tunnel_attempt(h1s)) {
+				/* Tunnel attempt on the client side, waiting for the server response.
+				 * Data received now are tunneled data. If so, the connection is
+				 * switched in close mode.
+				 */
+				if (b_data(&h1c->ibuf) <= total)
+					break;
+				h1m->state = H1_MSG_TUNNEL;
+				h1m->flags &= ~(H1_MF_XFER_LEN|H1_MF_CLEN|H1_MF_CHNK);
+				h1s->flags = (h1s->flags & ~H1S_F_WANT_MSK) | H1S_F_WANT_CLO;
+				TRACE_STATE("tunneled data received before the response, switch request in tunnel mode and force close mode",
+					    H1_EV_RX_DATA|H1_EV_RX_BODY, h1c->conn, h1s);
 			}
 			else {
 				if (h1s->req.state < H1_MSG_DONE || h1s->res.state < H1_MSG_DONE) {
@@ -5237,7 +5262,8 @@ static size_t h1_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 		TRACE_STATE("Block xprt rcv_buf to flush stream's buffer (want_fastfwd)", H1_EV_STRM_RECV, h1c->conn, h1s);
 	}
 	else {
-		if (((flags & CO_RFL_KEEP_RECV) || (h1m->state != H1_MSG_DONE)) && !(h1c->wait_event.events & SUB_RETRY_RECV) &&
+		if (((flags & CO_RFL_KEEP_RECV) || (h1m->state != H1_MSG_DONE) || h1s_is_tunnel_attempt(h1s)) &&
+		    !(h1c->wait_event.events & SUB_RETRY_RECV) &&
 		    !(h1c->flags & (H1C_F_EOS|H1C_F_ERROR)))
 			h1c->conn->xprt->subscribe(h1c->conn, h1c->conn->xprt_ctx, SUB_RETRY_RECV, &h1c->wait_event);
 	}
