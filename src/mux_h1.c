@@ -4385,7 +4385,12 @@ static int h1_send(struct h1c *h1c)
 	if (!b_data(&h1c->obuf))
 		goto end;
 
-	if (h1c->flags & H1C_F_CO_MSG_MORE)
+	/* Don't announce more data if the output processing is blocked waiting
+	 * for the response (e.g. CONNECT request or tunneled data received
+	 * before the response to a protocol upgrade request). Nothing more will
+	 * be sent before the response, which may depend on these data.
+	 */
+	if ((h1c->flags & H1C_F_CO_MSG_MORE) && !(h1c->h1s && (h1c->h1s->flags & H1S_F_TX_BLK)))
 		flags |= CO_SFL_MSG_MORE;
 	if (h1c->flags & H1C_F_CO_STREAMER)
 		flags |= CO_SFL_STREAMER;
