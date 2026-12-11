@@ -10,6 +10,7 @@
  *
  */
 
+#include <haproxy/buf.h>
 #include <haproxy/connection.h>
 
 struct xprt_handshake_ctx {
@@ -18,6 +19,7 @@ struct xprt_handshake_ctx {
 	struct wait_event wait_event;
 	const struct xprt_ops *xprt;
 	void *xprt_ctx;
+	struct buffer pp_buf; /* unsent part of the PROXY line */
 };
 
 DECLARE_STATIC_TYPED_POOL(xprt_handshake_ctx_pool, "xprt_handshake_ctx", struct xprt_handshake_ctx);
@@ -71,7 +73,7 @@ struct task *xprt_handshake_io_cb(struct task *t, void *bctx, unsigned int state
 		}
 
 	if (conn->flags & CO_FL_SEND_PROXY)
-		if (!conn_send_proxy(conn, CO_FL_SEND_PROXY)) {
+		if (!conn_send_proxy(conn, CO_FL_SEND_PROXY, &ctx->pp_buf)) {
 			ctx->xprt->subscribe(conn, ctx->xprt_ctx, SUB_RETRY_SEND,
 			    &ctx->wait_event);
 			goto out;
@@ -120,6 +122,7 @@ out:
 				ret = CALL_MUX_WITH_RET(ctx->conn->mux, wake(ctx->conn));
 		}
 		tasklet_free(ctx->wait_event.tasklet);
+		pool_free(pool_head_pp_line, b_orig(&ctx->pp_buf));
 		pool_free(xprt_handshake_ctx_pool, ctx);
 		t = NULL;
 	}
@@ -168,6 +171,7 @@ static int xprt_handshake_init(struct connection *conn, void **xprt_ctx)
 	ctx->xprt = NULL;
 	ctx->xprt_ctx = NULL;
 	ctx->subs = NULL;
+	ctx->pp_buf = BUF_NULL;
 	*xprt_ctx = ctx;
 
 	return 0;
@@ -201,6 +205,7 @@ static void xprt_handshake_close(struct connection *conn, void *xprt_ctx)
 		if (conn->xprt == xprt_get(XPRT_HANDSHAKE))
 			conn->xprt = xprt_get(XPRT_RAW);
 		tasklet_free(ctx->wait_event.tasklet);
+		pool_free(pool_head_pp_line, b_orig(&ctx->pp_buf));
 		pool_free(xprt_handshake_ctx_pool, ctx);
 	}
 }

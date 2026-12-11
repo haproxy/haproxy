@@ -41,6 +41,7 @@ DECLARE_TYPED_POOL(pool_head_connection,     "connection",     struct connection
 DECLARE_TYPED_POOL(pool_head_sockaddr,       "sockaddr",       struct sockaddr_storage);
 DECLARE_TYPED_POOL(pool_head_pp_tlv_128,     "pp_tlv_128",     struct conn_tlv_list, HA_PP2_TLV_VALUE_128);
 DECLARE_TYPED_POOL(pool_head_pp_tlv_256,     "pp_tlv_256",     struct conn_tlv_list, HA_PP2_TLV_VALUE_256);
+DECLARE_POOL(pool_head_pp_line,              "pp_line",        HA_PP_LINE_SAVE_SIZE);
 
 struct idle_conns idle_conns[MAX_THREADS] = { };
 struct xprt_ops *registered_xprt[XPRT_ENTRIES] = { NULL, };
@@ -1587,9 +1588,12 @@ int conn_recv_proxy(struct connection *conn, int flag)
  * called by the connection handler and relies on it to commit polling changes.
  * Note that it can emit a PROXY line by relying on the other end's address
  * when the connection is attached to a stream connector, or by resolving the
- * local address otherwise (also called a LOCAL line).
+ * local address otherwise (also called a LOCAL line). If only part of the line
+ * could be sent, the rest is stored in <buf>, whose area gets allocated from
+ * pool_head_pp_line, and is sent from there on the next calls. The caller must
+ * release this area. It is an error if the rest of the line does not fit there.
  */
-int conn_send_proxy(struct connection *conn, unsigned int flag)
+int conn_send_proxy(struct connection *conn, unsigned int flag, struct buffer *buf)
 {
 	if (!conn_ctrl_ready(conn))
 		goto out_error;
@@ -1600,64 +1604,80 @@ int conn_send_proxy(struct connection *conn, unsigned int flag)
 	 */
 	if (conn->send_proxy_ofs) {
 		struct stconn *sc;
+		const char *line;
+		char *area;
+		int len;
 		int ret;
 
-		/* If there is no mux attached to the connection, it means the
-		 * connection context is a stream connector.
-		 */
-		sc = conn->mux ? conn_get_first_sc(conn) : conn->ctx;
-
-		/* The target server expects a PROXY line to be sent first.
-		 * If the send_proxy_ofs is negative, it corresponds to the
-		 * offset to start sending from then end of the proxy string
-		 * (which is recomputed every time since it's constant). If
-		 * it is positive, it means we have to send from the start.
-		 * We can only send a "normal" PROXY line when the connection
-		 * is attached to a stream connector. Otherwise we can only
-		 * send a LOCAL line (eg: for use with health checks).
-		 */
-
-		if (sc && sc_strm(sc)) {
-			struct stream *strm = __sc_strm(sc);
-			ret = make_proxy_line(trash.area, trash.size,
-					      objt_server(conn->target),
-					      sc_conn(sc_opposite(sc)),
-					      strm, strm_sess(strm));
+		if (b_data(buf)) {
+			/* a previous call sent part of the line, send the rest */
+			line = b_head(buf);
+			len = b_data(buf);
 		}
 		else {
-			/* The target server expects a LOCAL line to be sent first. Retrieving
-			 * local or remote addresses may fail until the connection is established.
+			/* If there is no mux attached to the connection, it means the
+			 * connection context is a stream connector.
 			 */
-			if (!conn_get_src(conn) || !conn_get_dst(conn))
-				goto out_wait;
+			sc = conn->mux ? conn_get_first_sc(conn) : conn->ctx;
 
-			ret = make_proxy_line(trash.area, trash.size,
-					      objt_server(conn->target), conn,
-					      NULL, conn->owner);
+			/* The target server expects a PROXY line to be sent first.
+			 * We can only send a "normal" PROXY line when the connection
+			 * is attached to a stream connector. Otherwise we can only
+			 * send a LOCAL line (eg: for use with health checks).
+			 */
+			if (sc && sc_strm(sc)) {
+				struct stream *strm = __sc_strm(sc);
+
+				len = make_proxy_line(trash.area, trash.size,
+						      objt_server(conn->target),
+						      sc_conn(sc_opposite(sc)),
+						      strm, strm_sess(strm));
+			}
+			else {
+				/* The target server expects a LOCAL line to be sent first. Retrieving
+				 * local or remote addresses may fail until the connection is established.
+				 */
+				if (!conn_get_src(conn) || !conn_get_dst(conn))
+					goto out_wait;
+
+				len = make_proxy_line(trash.area, trash.size,
+						      objt_server(conn->target), conn,
+						      NULL, conn->owner);
+			}
+
+			if (!len)
+				goto out_error;
+			line = trash.area;
 		}
 
-		if (!ret)
-			goto out_error;
-
-		if (conn->send_proxy_ofs > 0)
-			conn->send_proxy_ofs = -ret; /* first call */
-
-		/* we have to send trash from (ret+sp for -sp bytes). If the
-		 * data layer has a pending write, we'll also set MSG_MORE.
-		 */
-		ret = conn_ctrl_send(conn,
-				     trash.area + ret + conn->send_proxy_ofs,
-		                     -conn->send_proxy_ofs,
+		/* If the data layer has a pending write, we'll also set MSG_MORE. */
+		ret = conn_ctrl_send(conn, line, len,
 		                     (conn->subs && conn->subs->events & SUB_RETRY_SEND) ? CO_SFL_MSG_MORE : 0);
 
 		if (ret < 0)
 			goto out_error;
 
-		conn->send_proxy_ofs += ret; /* becomes zero once complete */
-		if (conn->send_proxy_ofs != 0)
+		if (ret < len) {
+			/* The line may differ if built again, so once part of
+			 * it was sent, the rest is kept in <buf>.
+			 */
+			if (b_data(buf))
+				b_del(buf, ret);
+			else if (ret != 0) {
+				len -= ret;
+				if (COUNT_IF(len > HA_PP_LINE_SAVE_SIZE, "unsent part of the PROXY line too large to be kept"))
+					goto out_error;
+				area = pool_alloc(pool_head_pp_line);
+				if (!area)
+					goto out_error;
+				memcpy(area, line + ret, len);
+				*buf = b_make(area, HA_PP_LINE_SAVE_SIZE, 0, len);
+			}
 			goto out_wait;
+		}
 
 		/* OK we've sent the whole line, we're connected */
+		conn->send_proxy_ofs = 0;
 	}
 
 	/* The connection is ready now, simply return and let the connection
