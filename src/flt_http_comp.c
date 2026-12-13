@@ -642,7 +642,7 @@ select_compression_request_header(struct comp_state *st, struct stream *s, struc
 					qval = NULL;
 					break;
 				}
-				if (strncmp(qval, "q=", MIN(istend(ctx.value) - qval, 2)) == 0)
+				if (istend(ctx.value) - qval >= 2 && memcmp(qval, "q=", 2) == 0)
 					break;
 
 				while (qval < istend(ctx.value) && *qval != ';')
@@ -650,7 +650,7 @@ select_compression_request_header(struct comp_state *st, struct stream *s, struc
 			}
 
 			/* here we have qval pointing to the first "q=" attribute or NULL if not found */
-			q = qval ? http_parse_qvalue(qval + 2, NULL) : 1000;
+			q = qval ? http_parse_qvalue(qval + 2, istend(ctx.value), NULL) : 1000;
 
 			if (q <= best_q)
 				continue;

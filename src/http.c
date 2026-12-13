@@ -1290,32 +1290,33 @@ char *http_extract_next_cookie_name(char *hdr_beg, char *hdr_end, int is_req,
 	return NULL;
 }
 
-/* Parses a qvalue and returns it multiplied by 1000, from 0 to 1000. If the
- * value is larger than 1000, it is bound to 1000. The parser consumes up to
- * 1 digit, one dot and 3 digits and stops on the first invalid character.
- * Unparsable qvalues return 1000 as "q=1.000".
+/* Parses a qvalue between <qvalue> and <stop> excluded, and returns it
+ * multiplied by 1000, from 0 to 1000. If the value is larger than 1000, it is
+ * bound to 1000. The parser consumes up to 1 digit, one dot and 3 digits and
+ * stops on the first invalid character or at <stop>. Unparsable qvalues return
+ * 1000 as "q=1.000".
  */
-int http_parse_qvalue(const char *qvalue, const char **end)
+int http_parse_qvalue(const char *qvalue, const char *stop, const char **end)
 {
 	int q = 1000;
 
-	if (!isdigit((unsigned char)*qvalue))
+	if (qvalue >= stop || !isdigit((unsigned char)*qvalue))
 		goto out;
 	q = (*qvalue++ - '0') * 1000;
 
-	if (*qvalue != '.')
+	if (qvalue >= stop || *qvalue != '.')
 		goto out;
 	qvalue++;
 
-	if (!isdigit((unsigned char)*qvalue))
+	if (qvalue >= stop || !isdigit((unsigned char)*qvalue))
 		goto out;
 	q += (*qvalue++ - '0') * 100;
 
-	if (!isdigit((unsigned char)*qvalue))
+	if (qvalue >= stop || !isdigit((unsigned char)*qvalue))
 		goto out;
 	q += (*qvalue++ - '0') * 10;
 
-	if (!isdigit((unsigned char)*qvalue))
+	if (qvalue >= stop || !isdigit((unsigned char)*qvalue))
 		goto out;
 	q += (*qvalue++ - '0') * 1;
  out:

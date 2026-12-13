@@ -211,7 +211,7 @@ look_for_q:
 			goto process_value;
 
 		/* Parse the q value. */
-		qvalue = http_parse_qvalue(al, &al);
+		qvalue = http_parse_qvalue(al, end, &al);
 
 process_value:
 
