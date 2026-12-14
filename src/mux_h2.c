@@ -3469,8 +3469,8 @@ static int h2c_handle_window_update(struct h2c *h2c, struct h2s *h2s)
 	if (h2c->dsi != 0) {
 		/* stream window update */
 
-		/* it's not an error to receive WU on a closed stream */
-		if (h2s->st == H2_SS_CLOSED)
+		/* it's not an error to receive WU on a closed or errored stream */
+		if (h2s->st >= H2_SS_ERROR)
 			goto done;
 
 		if (!inc) {
