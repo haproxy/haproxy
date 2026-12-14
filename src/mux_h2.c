@@ -1293,8 +1293,10 @@ static int h2_buf_available(void *target)
 	}
 
 	if ((h2c->flags & H2_CF_DEM_SALLOC) &&
-	    !h2s_sc(h2c_st_by_id(h2c, h2c->dsi))) {
-		/* no stream to allocate for, let the demux retry */
+	    (!(h2s = h2c_st_by_id(h2c, h2c->dsi)) || !h2s_sc(h2s) || h2s->st >= H2_SS_ERROR)) {
+		/* no open stream to allocate for (idle/closed/error uses a
+		 * temporary local buffer), let the demux retry.
+		 */
 		h2c->flags &= ~H2_CF_DEM_SALLOC;
 		h2c->flags |= H2_CF_DEM_MAYALLOC;
 		h2c_restart_reading(h2c, 1);
