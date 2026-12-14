@@ -154,7 +154,7 @@ static void srv_state_srv_update(struct server *srv, int version, char **params)
 	errno = 0;
 	srv_check_status = strtol(params[6], &p, 10);
 	if (p == params[6] || errno == EINVAL || errno == ERANGE ||
-	    (srv_check_status >= HCHK_STATUS_SIZE))
+	    (srv_check_status <= HCHK_STATUS_UNKNOWN) || (srv_check_status >= HCHK_STATUS_SIZE))
 		chunk_appendf(msg, ", invalid srv_check_status value '%s'", params[6]);
 
 	/* validating srv_check_result */
