@@ -1913,14 +1913,13 @@ int connect_server(struct stream *s)
 				if (!LIST_ISEMPTY(&srv->per_thr[i].idle_conn_list)) {
 					tokill_conn = LIST_ELEM(srv->per_thr[i].idle_conn_list.n, struct connection *, idle_list);
 					conn_delete_from_tree(tokill_conn, i);
+					/* must be queued under the lock, its thread may free it otherwise */
+					MT_LIST_APPEND(&idle_conns[i].toremove_conns,
+					               &tokill_conn->toremove_list);
 				}
 				HA_SPIN_UNLOCK(IDLE_CONNS_LOCK, &idle_conns[i].idle_conns_lock);
 
 				if (tokill_conn) {
-					/* We got one, put it into the concerned thread's to kill list, and wake it's kill task */
-
-					MT_LIST_APPEND(&idle_conns[i].toremove_conns,
-					               &tokill_conn->toremove_list);
 					task_wakeup(idle_conns[i].cleanup_task, TASK_WOKEN_OTHER);
 					break;
 				}
