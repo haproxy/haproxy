@@ -1,6 +1,11 @@
 Reporting security issues in HAProxy
 ------------------------------------
 
+    +-----------------------------------------------------------------+
+    | /!\                  READ THIS CAREFULLY                    /!\ |
+    | REPORTS NOT STRICTLY COMPLYING WITH THESE RULES WILL BE IGNORED |
+    +-----------------------------------------------------------------+
+
 Security issues may ONLY be reported against the LATEST released version of a
 branch, as indicated on https://www.haproxy.org/. It is the reporter's sole
 responsibility to verify that the issue exists in the upstream source code of
@@ -35,9 +40,40 @@ versions, etc).
 If, after reading the threat model, you are confident you have found a genuine
 security issue that would put many users at risk if discussed in the open, the
 security team can be reached at security@haproxy.org, a private list read by a
-handful of security officers; anything shared there remains private. Please
-include a reproducer, and ideally a proposed and tested patch, as well as a
-valid name under which the report can be credited.
+handful of security officers. Except as otherwise stated in this document, or
+in cases of coordinated disclosure or severe abuse of the reporting process,
+anything shared there remains private.
+
+Reports MUST ALWAYS include a reliable reproducer and a valid name under which
+the report can be credited. A proposed and tested patch should be included
+whenever possible. A report without a reproducer that reliably demonstrates the
+claimed issue is incomplete and WILL BE IGNORED. This includes reports of
+merely theoretical or occasional races that cannot be reproduced on demand.
+
+For a reproducer to be valid (and for a report to be acceptable), the following
+criteria MUST ABSOLUTELY be met:
+
+  - the haproxy process MUST be started MANUALLY and in FOREGROUND (-d or -db),
+    separately from the rest of the reproducer, using a clearly identifiable
+    command line, that anyone can reproduced in a terminal. The startup MUST
+    NOT depend on a service manager nor a container, unless the purpose is to
+    demonstrate an interaction issue that is specific to these environments
+    (but then it will very likely not be a security issue).
+
+  - the configuration must work as provided. Any unavoidable substitutions,
+    such as local addresses or paths, MUST be clearly identified. It MUST NOT
+    be provided only as a generator or script nor embedded in the reproducer.
+    Anyone should be able to start haproxy with the demonstrated command line
+    and the provided configuration file(s).
+
+  - the reproducer tools must be readily available in source form and only
+    depend on widely available tools. If reproducing the issue requires a
+    complex setup, a lab, specialized equipment, or similar constraints, it is
+    a lab experiment and no longer describes a security issue.
+
+  - the report must include the complete output of "haproxy -vv", the exact
+    steps and inputs used to trigger the issue, and the resulting output, logs,
+    traces, or core information demonstrating the claimed impact.
 
 Always send one e-mail per report, so that reports can be easily dispatched to
 different maintainers, and do not send another report before getting a response
