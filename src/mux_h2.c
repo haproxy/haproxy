@@ -3559,10 +3559,19 @@ static int h2c_handle_goaway(struct h2c *h2c)
 
 	last = h2_get_n32(&h2c->dbuf, 0) & 0x7FFFFFFF; // mask R bit
 	h2c->errcode = h2_get_n32(&h2c->dbuf, 4);
-	if (h2c->last_sid < 0)
-		h2c->last_sid = last;
 	h2c_report_term_evt(h2c, muxc_tevt_type_goaway_rcvd);
-	h2_wake_some_streams(h2c, last);
+
+	/* RFC9113#6.8: last_stream_id refers to peer-initiated streams, so
+	 * only close streams on GOAWAY received on the backend.
+	 */
+	if (h2c->flags & H2_CF_IS_BACK) {
+		if (h2c->last_sid < 0 || last < h2c->last_sid)
+			h2c->last_sid = last;
+		h2_wake_some_streams(h2c, last);
+	}
+	else if (h2c->last_sid < 0) {
+		h2c->last_sid = h2c->max_id;
+	}
 	TRACE_LEAVE(H2_EV_RX_FRAME|H2_EV_RX_GOAWAY, h2c->conn);
 	return 1;
 }
