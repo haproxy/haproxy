@@ -3166,17 +3166,25 @@ static int qcc_emit_rs_ss(struct qcc *qcc)
 			if (qcs_send_stop_sending(qcs))
 				goto err;
 
-			/* Remove stream from send_list if only SS was necessary. */
-			if (!(qcs->flags & (QC_SF_FIN_STREAM|QC_SF_TO_RESET)) &&
-			    ((conn_is_quic(qcc->conn) && !qcs->tx.stream) || !qcs_prep_bytes(qcs))) {
+			if (!(qcs->flags & QC_SF_TO_RESET)) {
+				/* Remove a stream once SS emission is done. */
 				LIST_DEL_INIT(&qcs->el_send);
 
-				if (qcs_is_completed(qcs)) {
+				if ((qcs->flags & QC_SF_FIN_STREAM) ||
+				    ((!conn_is_quic(qcc->conn) || qcs->tx.stream) && qcs_prep_bytes(qcs))) {
+					/* Re-append at the end if content
+					 * left, except for metadata streams
+					 * which must stay at the front.
+					 */
+					if (qcs->flags & QC_SF_TXBUB_OOB)
+						LIST_INSERT(&qcc->send_list, &qcs->el_send);
+					else
+						LIST_APPEND(&qcc->send_list, &qcs->el_send);
+				}
+				else if (qcs_is_completed(qcs)) {
 					TRACE_STATE("add stream in purg_list", QMUX_EV_QCC_SEND|QMUX_EV_QCS_SEND, qcc->conn, qcs);
-					LIST_DEL_INIT(&qcs->el_send);
 					LIST_APPEND(&qcc->purg_list, &qcs->el_send);
 				}
-				continue;
 			}
 		}
 
