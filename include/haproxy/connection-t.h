@@ -333,7 +333,7 @@ enum {
 	CO_RFL_BUF_WET       = 0x0001,    /* Buffer still has some output data present */
 	CO_RFL_BUF_FLUSH     = 0x0002,    /* Flush mux's buffers but don't read more data */
 	CO_RFL_READ_ONCE     = 0x0004,    /* don't loop even if the request/response is small */
-	CO_RFL_KEEP_RECV     = 0x0008,    /* Instruct the mux to still wait for read events  */
+	/* unused: 0x0008 */
 	CO_RFL_BUF_NOT_STUCK = 0x0010,    /* Buffer is not stuck. Optims are possible during data copy */
 	CO_RFL_MAY_SPLICE    = 0x0020,    /* The producer can use the kernel splicing */
 	CO_RFL_TRY_HARDER    = 0x0040,    /* Try to read till READ0 even on short reads */
@@ -388,7 +388,6 @@ enum mux_ctl_type {
 	MUX_CTL_STATUS, /* Expects an int as output, sets it to a combination of MUX_CTL_STATUS flags */
 	MUX_CTL_EXIT_STATUS, /* Expects an int as output, sets the mux exist/error/http status, if known or 0 */
 	MUX_CTL_REVERSE_CONN, /* Notify about an active reverse connection accepted. */
-	MUX_CTL_SUBS_RECV, /* Notify the mux it must wait for read events again  */
 	MUX_CTL_GET_GLITCHES, /* returns number of glitches on the connection */
 	MUX_CTL_GET_NBSTRM, /* Return the current number of streams on the connection */
 	MUX_CTL_GET_MAXSTRM, /* Return the max number of streams supported by the connection */

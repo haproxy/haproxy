@@ -1085,23 +1085,6 @@ int http_request_forward_body(struct stream *s, struct channel *req, int an_bit)
 		return 1;
 	}
 
-	/* If "option abortonclose" is set on the backend, we want to monitor
-	 * the client's connection and forward any shutdown notification to the
-	 * server, which will decide whether to close or to go on processing the
-	 * request. We only do that in tunnel mode, and not in other modes since
-	 * it can be abused to exhaust source ports. */
-	if (proxy_abrt_close_def(s->be, 1)) {
-		channel_auto_read(req);
-		if ((s->scf->flags & (SC_FL_ABRT_DONE|SC_FL_EOS)) && !(txn->flags & TX_CON_WANT_TUN))
-			s->scb->flags |= SC_FL_NOLINGER;
-		channel_auto_close(req);
-	}
-	else if (s->txn.http->meth == HTTP_METH_POST) {
-		/* POST requests may require to read extra CRLF sent by broken
-		 * browsers and which could cause an RST to be sent upon close
-		 * on some systems (eg: Linux). */
-		channel_auto_read(req);
-	}
 	TRACE_DEVEL("waiting for the end of the HTTP txn",
 			STRM_EV_STRM_ANA|STRM_EV_HTTP_ANA, s, txn);
 	return 0;
@@ -2925,8 +2908,7 @@ static enum rule_result http_req_get_intercept_rule(struct proxy *px, struct lis
 	enum rule_result rule_ret = HTTP_RULE_RES_CONT;
 	int act_opts = 0;
 
-	if ((s->scf->flags & SC_FL_ERROR) ||
-	    ((s->scf->flags & SC_FL_EOS) && proxy_abrt_close_def(px, 1)))
+	if (s->scf->flags & SC_FL_ERROR)
 		act_opts |= ACT_OPT_FINAL | ACT_OPT_FINAL_EARLY;
 
 	/* If "the current_rule_list" match the executed rule list, we are in
@@ -3116,8 +3098,7 @@ static enum rule_result http_res_get_intercept_rule(struct proxy *px, struct lis
 
 	if (final)
 		act_opts |= ACT_OPT_FINAL;
-	if ((s->scf->flags & SC_FL_ERROR) || (s->scb->flags & SC_FL_ERROR) ||
-	    ((s->scf->flags & SC_FL_EOS) && proxy_abrt_close_def(px, 1)))
+	if ((s->scf->flags & SC_FL_ERROR) || (s->scb->flags & SC_FL_ERROR))
 		act_opts |= ACT_OPT_FINAL | ACT_OPT_FINAL_EARLY;
 
 	/* If "the current_rule_list" match the executed rule list, we are in
@@ -4513,8 +4494,7 @@ enum rule_result http_wait_for_msg_body(struct stream *s, struct channel *chn,
 
 	/* we get here if we need to wait for more data */
 
-	if ((s->scf->flags & SC_FL_ERROR) ||
-	    ((s->scf->flags & SC_FL_EOS) && proxy_abrt_close_def(s->be, 1)))
+	if (s->scf->flags & SC_FL_ERROR)
 		ret = HTTP_RULE_RES_CONT;
 	else if (!(chn_prod(chn)->flags & (SC_FL_ERROR|SC_FL_EOS|SC_FL_ABRT_DONE))) {
 		if (!tick_isset(chn->analyse_exp))
@@ -4657,17 +4637,6 @@ static void http_end_request(struct stream *s)
 	}
 
 	if (txn->req.msg_state == HTTP_MSG_DONE) {
-		/* No need to read anymore, the request was completely parsed.
-		 * We can shut the read side unless we want to abort_on_close,
-		 * or we have a POST request. The issue with POST requests is
-		 * that some browsers still send a CRLF after the request, and
-		 * this CRLF must be read so that it does not remain in the kernel
-		 * buffers, otherwise a close could cause an RST on some systems
-		 * (eg: Linux).
-		 */
-		if (!proxy_abrt_close_def(s->be, 1) && txn->meth != HTTP_METH_POST)
-			channel_dont_read(chn);
-
 		/* if the server closes the connection, we want to immediately react
 		 * and close the socket to save packets and syscalls.
 		 */
@@ -4744,9 +4713,6 @@ static void http_end_request(struct stream *s)
 		/* if we don't know whether the server will close, we need to hard close */
 		if (txn->rsp.flags & HTTP_MSGF_XFER_LEN)
 			s->scb->flags |= SC_FL_NOLINGER;  /* we want to close ASAP */
-		/* see above in MSG_DONE why we only do this in these states */
-		if (!proxy_abrt_close_def(s->be, 1))
-			channel_dont_read(chn);
 		goto end;
 	}
 

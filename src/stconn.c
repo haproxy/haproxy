@@ -1228,12 +1228,6 @@ int sc_conn_recv(struct stconn *sc)
 			htx_defrag(htx, NULL, 0);
 	}
 
-	/* Instruct the mux it must subscribed for read events */
-	if (!(sc->flags & SC_FL_ISBACK) &&                         /* for frontend conns only */
-	    (sc_opposite(sc)->state != SC_ST_INI) &&               /* before backend connection setup */
-	    proxy_abrt_close(__sc_strm(sc)->be))                   /* if abortonclose option is set for the current backend */
-		flags |= CO_RFL_KEEP_RECV;
-
 	/* Important note : if we're called with POLL_IN|POLL_HUP, it means the read polling
 	 * was enabled, which implies that the recv buffer was not full. So we have a guarantee
 	 * that if such an event is not handled above in splice, it will be handled here by
@@ -1399,11 +1393,8 @@ int sc_conn_recv(struct stconn *sc)
 		se_have_no_more_data(sc->sedesc);
 	}
 	else if (sc->flags & SC_FL_EOI) {
-		/* No more data are expected at this stage, except if abortonclose is enabled */
-		if (!(flags & CO_RFL_KEEP_RECV))
-			se_have_no_more_data(sc->sedesc);
-		else
-			se_have_more_data(sc->sedesc);
+		/* No more data are expected at this stage */
+		se_have_no_more_data(sc->sedesc);
 	}
 	else {
 		/* The mux may have more data to deliver. Be sure to be able to

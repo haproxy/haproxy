@@ -504,11 +504,10 @@ static void mux_pt_shut(struct stconn *sc, unsigned int mode, struct se_abort_in
  * must be tested to know the calling context. If CO_RFL_BUF_FLUSH is set, it
  * means the caller wants to flush input data (from the mux buffer and the
  * channel buffer) to be able to use kernel splicing or any kind of mux-to-mux
- * xfer. If CO_RFL_KEEP_RECV is set, the mux must always subscribe for read
- * events before giving back. CO_RFL_BUF_WET is set if <buf> is congested with
- * data scheduled for leaving soon. CO_RFL_BUF_NOT_STUCK is set to instruct the
- * mux it may optimize the data copy to <buf> if necessary. Otherwise, it should
- * copy as much data as possible.
+ * xfer. CO_RFL_BUF_WET is set if <buf> is congested with data scheduled for
+ * leaving soon. CO_RFL_BUF_NOT_STUCK is set to instruct the mux it may optimize
+ * the data copy to <buf> if necessary. Otherwise, it should copy as much data as
+ * possible.
  */
 static size_t mux_pt_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, int flags)
 {

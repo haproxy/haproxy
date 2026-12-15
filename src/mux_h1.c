@@ -6023,10 +6023,6 @@ static int h1_ctl(struct connection *conn, enum mux_ctl_type mux_ctl, void *outp
 			 ((h1c->errcode >= 400 && h1c->errcode <= 499) ? MUX_ES_INVALID_ERR :
 			  MUX_ES_SUCCESS))));
 		return ret;
-	case MUX_CTL_SUBS_RECV:
-		if (!(h1c->wait_event.events & SUB_RETRY_RECV))
-			h1c->conn->xprt->subscribe(h1c->conn, h1c->conn->xprt_ctx, SUB_RETRY_RECV, &h1c->wait_event);
-		return 0;
 	case MUX_CTL_GET_GLITCHES:
 		return h1c->glitches;
 	case MUX_CTL_GET_NBSTRM:
