@@ -220,7 +220,7 @@ static int sample_conv_map(const struct arg *arg_p, struct sample *smp, void *pr
 
 				/* Copy the content of the sample because it could
 				   be scratched by incoming get_trash_chunk */
-				tmptrash = alloc_trash_chunk();
+				tmptrash = alloc_trash_chunk_sz(smp->data.u.str.data + 1);
 				if (!tmptrash)
 					return 0;
 
