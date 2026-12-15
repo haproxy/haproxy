@@ -3187,7 +3187,7 @@ int conn_reverse(struct connection *conn)
 		session_free(sess);
 		conn_set_owner(conn, NULL, NULL);
 
-		conn->flags |= CO_FL_REVERSED;
+		conn->flags |= CO_FL_REVERSING;
 	}
 	else {
 		/* Wake up receiver to proceed to connection accept. */

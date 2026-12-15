@@ -4433,11 +4433,6 @@ static int h2_conn_reverse(struct h2c *h2c)
 
 		h2c->px_counters = EXTRA_COUNTERS_GET(prx->extra_counters_be,
 		                                      &h2_stats_module);
-
-		HA_ATOMIC_OR(&h2c->wait_event.tasklet->state, TASK_F_USR1);
-		xprt_set_idle(conn, conn->xprt, conn->xprt_ctx);
-		if (!srv_add_to_idle_list(srv, conn, 1))
-			goto err;
 	}
 	else {
 		struct listener *l = __objt_listener(h2c->conn->target);
@@ -5443,6 +5438,26 @@ struct task *h2_io_cb(struct task *t, void *ctx, unsigned int state)
 			goto release;
 		}
 	}
+	else if (ret >= 0 && conn_is_back(conn) && (conn->flags & CO_FL_REVERSING)) {
+		/* Finalize reversal of a connection on a reverse HTTP gateway. */
+		conn->flags &= ~CO_FL_REVERSING;
+		/* Flag it before pool insertion to ignore estimated conn counter. */
+		conn->flags |= CO_FL_REVERSED;
+
+		/* mark that the tasklet may lose its context to another thread and
+		 * that the handler needs to check it under the idle conns lock.
+		 */
+		HA_ATOMIC_OR(&h2c->wait_event.tasklet->state, TASK_F_USR1);
+		xprt_set_idle(conn, conn->xprt, conn->xprt_ctx);
+
+		/* Once inserted on the idle pool, connection must not be
+		 * accessed anymore without protection against takeover.
+		 */
+		if (!srv_add_to_idle_list(__objt_server(conn->target), conn, 1)) {
+			h2c_error(h2c, H2_ERR_INTERNAL_ERROR);
+			tasklet_wakeup(h2c->wait_event.tasklet);
+		}
+	}
 
  leave:
 	TRACE_LEAVE(H2_EV_H2C_WAKE);
@@ -5622,6 +5637,10 @@ static int h2_wake(struct connection *conn)
 			TRACE_DEVEL("leaving and killing dead connection", H2_EV_STRM_END, h2c->conn);
 			h2_release(h2c);
 			ret = -1;
+		}
+		else if (conn_is_back(conn) && (conn->flags & CO_FL_REVERSING)) {
+			/* finalize connection reversal on IO handler */
+			tasklet_wakeup(h2c->wait_event.tasklet);
 		}
 	}
 

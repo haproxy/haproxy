@@ -124,7 +124,8 @@ enum {
 	CO_FL_LIST_MASK     = 0x00000003,  /* Is the connection in any server-managed list ? */
 
 	CO_FL_REVERSED      = 0x00000004,  /* connection has been reversed to backend / reversed and accepted on frontend */
-	CO_FL_REVERSING     = 0x00000008,  /* connection has been reversed to frontend but not yet accepted */
+	CO_FL_REVERSING     = 0x00000008,  /* connection has been reversed to frontend but not yet accepted /
+	                                    *                              to backend but waiting for idle pool insertion */
 
 	CO_FL_OPT_MARK      = 0x00000010,  /* connection has a special sockopt mark */
 
