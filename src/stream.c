@@ -2645,11 +2645,11 @@ struct task *process_stream(struct task *t, void *context, unsigned int state)
 	 * happen either because the input is closed or because we want to force a close
 	 * once the server has begun to respond. If a half-closed timeout is set, we adjust
 	 * the other side's timeout as well. However this doesn't have effect during the
-	 * connection setup unless the backend has abortonclose set.
+	 * connection setup.
 	 */
 	if (unlikely((req->flags & CF_AUTO_CLOSE) && (scf->flags & (SC_FL_EOS|SC_FL_ABRT_DONE)) &&
 		     !(scb->flags & (SC_FL_SHUT_DONE|SC_FL_SHUT_WANTED)) &&
-		     (scb->state != SC_ST_CON || proxy_abrt_close(s->be)))) {
+		     scb->state != SC_ST_CON)) {
 		sc_schedule_shutdown(scb);
 	}
 

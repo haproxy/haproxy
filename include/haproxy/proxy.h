@@ -175,15 +175,6 @@ static inline int proxy_abrt_close_def(const struct proxy *px, int def)
 	return def;
 }
 
-/* return proxy's abortonclose status: 0=off, non-zero=on.
- * Considers the proxy's mode when neither on/off was set,
- * and HTTP mode defaults to on.
- */
-static inline int proxy_abrt_close(const struct proxy *px)
-{
-	return proxy_abrt_close_def(px, px->mode == PR_MODE_HTTP);
-}
-
 /* increase the number of cumulated connections received on the designated frontend */
 static inline void proxy_inc_fe_conn_ctr(struct listener *l, struct proxy *fe)
 {
