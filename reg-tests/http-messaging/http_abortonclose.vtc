@@ -143,12 +143,12 @@ haproxy h2 -conf {
 
     frontend fe1
         option httplog
+        option abortonclose
         log ${S2_addr}:${S2_port} local0 debug err
         bind "fd@${fe1}"
         use_backend be1
 
     backend be1
-        option abortonclose
         server srv1 ${s1_addr}:${s1_port}
 
     defaults
@@ -162,12 +162,12 @@ haproxy h2 -conf {
 
     frontend fe2
         option httplog
+        no option abortonclose
         log ${S2_addr}:${S2_port} local0 debug err
         bind "fd@${fe2}"
         use_backend be2
 
     backend be2
-        no option abortonclose
         server srv1 ${s1_addr}:${s1_port}
 
     backend check
@@ -192,6 +192,10 @@ barrier b2 sync
 # No server, abort during connections retries : CC--
 client  c2 -connect ${h1_fe1_sock} {
     txreq -url /c2
+    # leave haproxy the time to start connecting, otherwise the close may
+    # be seen while the request is still analyzed, which is reported as a
+    # client abort during the request and not during the connection retries
+    delay 0.05
 } -run
 
 # Wait c2 log entry
@@ -223,7 +227,7 @@ syslog S1 -wait
 
 
 # No server, abort during connections retries : CC--
-# abortonclose on backend only
+# abortonclose on frontend only
 client  c5 -connect ${h2_fe1_sock} {
     txreq -url /c5
     # leave haproxy the time to read the request and to start connecting,
@@ -237,7 +241,7 @@ client  c5 -connect ${h2_fe1_sock} {
 barrier b2 sync
 
 # No server, wait all connection retries : SC--
-# abortonclose in defaults section but disabled by backend
+# abortonclose in defaults section but disabled by frontend
 client  c6 -connect ${h2_fe2_sock} {
     txreq -url /c6
     rxresp

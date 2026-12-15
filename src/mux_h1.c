@@ -896,6 +896,90 @@ static inline int h1s_is_tunnel_attempt(const struct h1s *h1s)
 		(h1s->meth == HTTP_METH_CONNECT || (h1s->req.flags & H1_MF_CONN_UPG)));
 }
 
+/* Returns 1 if the H1 stream is a frontend stream waiting for the server
+ * response while the request was fully received. In that case, a read0 from
+ * the client is not part of the request and the abortonclose option must be
+ * evaluated: either the stream is aborted or the read0 is ignored. Otherwise, 0
+ * is returned.
+ */
+static inline int h1s_is_waiting_resp(const struct h1s *h1s)
+{
+	return (!(h1s->h1c->flags & H1C_F_IS_BACK) &&
+		h1s->req.state == H1_MSG_DONE && h1s->res.state < H1_MSG_DONE);
+}
+
+/* Handles a read0 received from the client while the request was fully
+ * received but the response is not finished yet (h1s_is_waiting_resp() must be
+ * true). If the abortonclose option is enabled on the frontend (default for
+ * HTTP), the stream is aborted by reporting an error to the SE. Otherwise,
+ * nothing is reported and the read0 is ignored. The connection will be closed
+ * at the end of the response. Returns 1 if an error was reported to the SE and
+ * 0 otherwise.
+ */
+static int h1s_handle_close_on_waiting_resp(struct h1s *h1s)
+{
+	struct h1c *h1c = h1s->h1c;
+
+	if (!proxy_abrt_close_def(h1c->px, 1)) {
+		TRACE_STATE("client closed while waiting the response, ignore it", H1_EV_RX_DATA, h1c->conn, h1s);
+		return 0;
+	}
+
+	if (!se_fl_test(h1s->sd, SE_FL_ERROR)) {
+		se_fl_set(h1s->sd, SE_FL_EOS|SE_FL_ERROR);
+		if (se_fl_test(h1s->sd, SE_FL_EOI)) {
+			se_report_term_evt(h1s->sd, se_tevt_type_eos);
+			h1c_report_term_evt(h1c, muxc_tevt_type_shutr);
+		}
+		else {
+			se_report_term_evt(h1s->sd, se_tevt_type_truncated_eos);
+			h1c_report_term_evt(h1c, muxc_tevt_type_truncated_shutr);
+		}
+		TRACE_STATE("client closed while waiting the response, abort (abortonclose)", H1_EV_RX_DATA|H1_EV_H1S_ERR, h1c->conn, h1s);
+	}
+	return 1;
+}
+
+/* Handles a read0 received for the H1 stream, except on the frontend side
+ * when the response is waited (see h1s_handle_close_on_waiting_resp()). EOS
+ * is reported to the SE. If the message is finished, or if it is a tunnel or a
+ * message without known length (terminated by the close), EOI is also
+ * reported. Otherwise, the message is truncated and an error is reported. In
+ * that case, if <htx> is not NULL and some data remain while the message
+ * headers are not fully parsed, a parsing error is reported on the HTX message.
+ */
+static void h1s_handle_close(struct h1s *h1s, struct htx *htx)
+{
+	struct h1c *h1c = h1s->h1c;
+	struct h1m *h1m = (!(h1c->flags & H1C_F_IS_BACK) ? &h1s->req : &h1s->res);
+
+	se_fl_set(h1s->sd, SE_FL_EOS);
+	TRACE_STATE("report EOS to SE", H1_EV_RX_DATA, h1c->conn, h1s);
+	if (h1m->state >= H1_MSG_DONE || (h1m->state > H1_MSG_LAST_LF && !(h1m->flags & H1_MF_XFER_LEN))) {
+		/* DONE or TUNNEL or SHUTR without XFER_LEN, set
+		 * EOI on the stream connector */
+		se_fl_set(h1s->sd, SE_FL_EOI);
+		TRACE_STATE("report EOI to SE", H1_EV_RX_DATA, h1c->conn, h1s);
+	}
+	else {
+		if (htx && h1m->state <= H1_MSG_LAST_LF && b_data(&h1c->ibuf))
+			htx->flags |= HTX_FL_PARSING_ERROR;
+		se_fl_set(h1s->sd, SE_FL_ERROR);
+		TRACE_ERROR("message aborted, set error on SC", H1_EV_RX_DATA|H1_EV_H1S_ERR, h1c->conn, h1s);
+	}
+
+	if (!(h1c->flags & H1C_F_ERROR) && !(h1c->conn->flags & CO_FL_ERROR)) {
+		if (se_fl_test(h1s->sd, SE_FL_EOI)) {
+			se_report_term_evt(h1s->sd, se_tevt_type_eos);
+			h1c_report_term_evt(h1c, muxc_tevt_type_shutr);
+		}
+		else {
+			se_report_term_evt(h1s->sd, se_tevt_type_truncated_eos);
+			h1c_report_term_evt(h1c, muxc_tevt_type_truncated_shutr);
+		}
+	}
+}
+
 /* returns non-zero if there are input data pending for stream h1s. */
 static inline size_t h1s_data_pending(const struct h1s *h1s)
 {
@@ -2492,38 +2576,20 @@ static size_t h1_process_demux(struct h1c *h1c, struct buffer *buf, size_t count
 	}
 	else {
 		se_fl_clr(h1s->sd, SE_FL_RCV_MORE | SE_FL_WANT_ROOM);
-
 		if (h1c->flags & H1C_F_EOS) {
-			se_fl_set(h1s->sd, SE_FL_EOS);
-			TRACE_STATE("report EOS to SE", H1_EV_RX_DATA, h1c->conn, h1s);
-			if (h1m->state >= H1_MSG_DONE || (h1m->state > H1_MSG_LAST_LF && !(h1m->flags & H1_MF_XFER_LEN))) {
-				/* DONE or TUNNEL or SHUTR without XFER_LEN, set
-				 * EOI on the stream connector */
-				se_fl_set(h1s->sd, SE_FL_EOI);
-				TRACE_STATE("report EOI to SE", H1_EV_RX_DATA, h1c->conn, h1s);
+			if (h1s_is_waiting_resp(h1s)) {
+				/* Client closed after the request but before the end of the response:
+				 * abort the stream or ignore it, depending on the abortonclose option.
+				 */
+				h1s_handle_close_on_waiting_resp(h1s);
 			}
-			else if (h1m->state < H1_MSG_DONE) {
-				if (h1m->state <= H1_MSG_LAST_LF && b_data(&h1c->ibuf))
-					htx->flags |= HTX_FL_PARSING_ERROR;
-				se_fl_set(h1s->sd, SE_FL_ERROR);
-				TRACE_ERROR("message aborted, set error on SC", H1_EV_RX_DATA|H1_EV_H1S_ERR, h1c->conn, h1s);
-			}
-
-			if (!(h1c->flags & H1C_F_ERROR)) {
-				if (se_fl_test(h1c->h1s->sd, SE_FL_EOI)) {
-					se_report_term_evt(h1s->sd, se_tevt_type_eos);
-					h1c_report_term_evt(h1c, muxc_tevt_type_shutr);
+			else {
+				h1s_handle_close(h1s, htx);
+				if (h1s->flags & H1S_F_TX_BLK) {
+					h1s->flags &= ~H1S_F_TX_BLK;
+					h1_wake_stream_for_send(h1s);
+					TRACE_STATE("Re-enable output processing", H1_EV_TX_DATA|H1_EV_H1S_BLK|H1_EV_STRM_WAKE, h1c->conn, h1s);
 				}
-				else {
-					se_report_term_evt(h1s->sd, se_tevt_type_truncated_eos);
-					h1c_report_term_evt(h1c, muxc_tevt_type_truncated_shutr);
-				}
-			}
-
-			if (h1s->flags & H1S_F_TX_BLK) {
-				h1s->flags &= ~H1S_F_TX_BLK;
-				h1_wake_stream_for_send(h1s);
-				TRACE_STATE("Re-enable output processing", H1_EV_TX_DATA|H1_EV_H1S_BLK|H1_EV_STRM_WAKE, h1c->conn, h1s);
 			}
 		}
 		if (h1c->flags & H1C_F_ERROR) {
@@ -4682,6 +4748,14 @@ static int h1_process(struct h1c * h1c)
 				se_fl_set_error(h1s->sd);
 				TRACE_STATE("report (ERR_PENDING|ERROR) to SE", H1_EV_H1C_RECV, conn, h1s);
 			}
+			else if ((h1c->flags & H1C_F_EOS) && h1s_is_waiting_resp(h1s) &&
+				 !(h1s_is_tunnel_attempt(h1s) && b_data(&h1c->ibuf))) {
+				/* Client closed after the request: handle it now because the stream may not try to
+				 * receive anymore. Except for a tunnel attempt with pending tunneled data,
+				 * handled by the demux first.
+				 */
+				h1s_handle_close_on_waiting_resp(h1s);
+			}
 			TRACE_POINT(H1_EV_STRM_WAKE, h1c->conn, h1s);
 			h1_alert(h1s);
 		}
@@ -5224,12 +5298,10 @@ static int h1_subscribe(struct stconn *sc, int event_type, struct wait_event *es
  * The caller is responsible for defragmenting <buf> if necessary. But <flags>
  * must be tested to know the calling context. If CO_RFL_BUF_FLUSH is set, it
  * means the caller wants to flush input data (from the mux buffer and the
- * channel buffer) to be able to use fast-forwarding.
- * If CO_RFL_KEEP_RECV is set, the mux must always subscribe for read
- * events before giving back. CO_RFL_BUF_WET is set if <buf> is congested with
- * data scheduled for leaving soon. CO_RFL_BUF_NOT_STUCK is set to instruct the
- * mux it may optimize the data copy to <buf> if necessary. Otherwise, it should
- * copy as much data as possible.
+ * channel buffer) to be able to use fast-forwarding. CO_RFL_BUF_WET is set if
+ * <buf> is congested with data scheduled for leaving soon. CO_RFL_BUF_NOT_STUCK
+ * is set to instruct the mux it may optimize the data copy to <buf> if
+ * necessary. Otherwise, it should copy as much data as possible.
  */
 static size_t h1_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, int flags)
 {
@@ -5262,7 +5334,12 @@ static size_t h1_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 		TRACE_STATE("Block xprt rcv_buf to flush stream's buffer (want_fastfwd)", H1_EV_STRM_RECV, h1c->conn, h1s);
 	}
 	else {
-		if (((flags & CO_RFL_KEEP_RECV) || (h1m->state != H1_MSG_DONE) || h1s_is_tunnel_attempt(h1s)) &&
+		/* On the frontend side, always subscribe for receives, to be
+		 * able to detect client aborts, to handle the abortonclose
+		 * option, and to receive tunneled data. On the backend side,
+		 * it is only required if the response is not finished.
+		 */
+		if ((!(h1c->flags & H1C_F_IS_BACK) || (h1m->state != H1_MSG_DONE)) &&
 		    !(h1c->wait_event.events & SUB_RETRY_RECV) &&
 		    !(h1c->flags & (H1C_F_EOS|H1C_F_ERROR)))
 			h1c->conn->xprt->subscribe(h1c->conn, h1c->conn->xprt_ctx, SUB_RETRY_RECV, &h1c->wait_event);
@@ -5807,36 +5884,20 @@ static int h1_fastfwd(struct stconn *sc, unsigned int count, unsigned int flags)
 
 	/* Buffered input must be forwarded before judging the message at EOF. */
 	if (!b_data(&h1c->ibuf) && conn_xprt_read0_pending(h1c->conn)) {
-		se_fl_set(h1s->sd, SE_FL_EOS);
-		TRACE_STATE("report EOS to SE", H1_EV_STRM_RECV, h1c->conn, h1s);
-		if (h1m->state >= H1_MSG_DONE || !(h1m->flags & H1_MF_XFER_LEN)) {
-			/* DONE or TUNNEL or SHUTR without XFER_LEN, set
-			 * EOI on the stream connector */
-			se_fl_set(h1s->sd, SE_FL_EOI);
-			if (!(h1c->conn->flags & CO_FL_ERROR))
-				se_report_term_evt(h1s->sd, se_tevt_type_eos);
-			TRACE_STATE("report EOI to SE", H1_EV_STRM_RECV, h1c->conn, h1s);
+		if (h1s_is_waiting_resp(h1s)) {
+			/* Client closed after the request but before the end of the response:
+			 * abort the stream or ignore it, depending on the abortonclose option.
+			 */
+			h1s_handle_close_on_waiting_resp(h1s);
 		}
 		else {
-			se_fl_set(h1s->sd, SE_FL_ERROR);
-			h1c->flags = (h1c->flags & ~H1C_F_WANT_FASTFWD) | H1C_F_ERROR;
-			if (!(h1c->conn->flags & CO_FL_ERROR))
-				se_report_term_evt(h1s->sd, se_tevt_type_truncated_eos);
-			TRACE_ERROR("message aborted, set error on SC", H1_EV_STRM_RECV|H1_EV_H1S_ERR, h1c->conn, h1s);
+			h1s_handle_close(h1s, NULL);
+			if (!se_fl_test(h1s->sd, SE_FL_EOI)) {
+				/* truncated message */
+				h1c->flags |= H1C_F_ERROR;
+			}
 		}
 		h1c->flags = (h1c->flags & ~H1C_F_WANT_FASTFWD) | H1C_F_EOS;
-
-		if (!(h1c->conn->flags & CO_FL_ERROR)) {
-			if (se_fl_test(h1c->h1s->sd, SE_FL_EOI)) {
-				se_report_term_evt(h1s->sd, se_tevt_type_eos);
-				h1c_report_term_evt(h1c, muxc_tevt_type_shutr);
-			}
-			else {
-				se_report_term_evt(h1s->sd, se_tevt_type_truncated_eos);
-				h1c_report_term_evt(h1c, muxc_tevt_type_truncated_shutr);
-			}
-		}
-
 		TRACE_STATE("Allow xprt rcv_buf on read0", H1_EV_STRM_RECV, h1c->conn, h1s);
 	}
 	if (h1c->conn->flags & CO_FL_ERROR) {

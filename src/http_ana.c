@@ -1420,9 +1420,10 @@ int http_wait_for_response(struct stream *s, struct channel *rep, int an_bit)
 			return 0;
 		}
 
-		/* 3: client abort with an abortonclose */
-		else if ((s->scb->flags & (SC_FL_EOS|SC_FL_ABRT_DONE)) && (s->scb->flags & SC_FL_SHUT_DONE) &&
-			 (s->scf->flags & (SC_FL_EOS|SC_FL_ABRT_DONE))) {
+		/* 3: client abort (the abortonclose option is handled by the
+		 *    multiplexer, reporting an error)
+		 */
+		else if (s->scf->flags & SC_FL_ERROR) {
 			if (sess->fe_tgcounters)
 				_HA_ATOMIC_INC(&sess->fe_tgcounters->cli_aborts);
 			if (s->be_tgcounters)
