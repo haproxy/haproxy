@@ -978,11 +978,26 @@ int proxy_http_parse_7239(char **args, int cur_arg,
 	fwd = curproxy->http_ext->fwd;
 
 	fwd->p_proto = 0;
+	/* Each mode field below is paired with an expr_s/expr union member
+	 * (char* while parsing, struct sample_expr* once compiled). A
+	 * repeated "option forwarded" line on the same proxy resets the
+	 * mode but, without also freeing expr_s here, a mode that goes
+	 * from SMP back to unset/ORIG leaves the union holding a stale
+	 * strdup'd string; proxy_http_compile_7239() skips non-SMP fields
+	 * without touching them, and http_ext_7239_clean() unconditionally
+	 * reinterprets and frees every field as a struct sample_expr* once
+	 * compiled -- a type-confused free of that leftover string.
+	 */
 	fwd->p_host.mode = 0;
+	ha_free(&fwd->p_host.expr_s);
 	fwd->p_for.nn_mode = 0;
+	ha_free(&fwd->p_for.nn_expr_s);
 	fwd->p_for.np_mode = 0;
+	ha_free(&fwd->p_for.np_expr_s);
 	fwd->p_by.nn_mode = 0;
+	ha_free(&fwd->p_by.nn_expr_s);
 	fwd->p_by.np_mode = 0;
+	ha_free(&fwd->p_by.np_expr_s);
 	ha_free(&fwd->c_file);
 	fwd->c_file = strdup(file);
 	fwd->c_line = linenum;
