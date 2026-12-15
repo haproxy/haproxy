@@ -2138,8 +2138,10 @@ static void promex_appctx_handle_io(struct appctx *appctx)
 
 			ret = promex_parse_uri(appctx);
 			if (ret <= 0) {
-				if (ret == -1)
+				if (ret == -1) {
+					applet_set_eos(appctx);
 					applet_set_error(appctx);
+				}
 				break;
 			}
 			appctx->st0 = PROMEX_ST_HEAD;
@@ -2155,8 +2157,10 @@ static void promex_appctx_handle_io(struct appctx *appctx)
 		case PROMEX_ST_DUMP:
 			ret = promex_dump_metrics(appctx, res_htx);
 			if (ret <= 0) {
-				if (ret == -1)
+				if (ret == -1) {
+					applet_set_eos(appctx);
 					applet_set_error(appctx);
+				}
 				break;
 			}
 			appctx->st0 = PROMEX_ST_DONE;
