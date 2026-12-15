@@ -2582,6 +2582,13 @@ int qcc_recv_stop_sending(struct qcc *qcc, uint64_t id, uint64_t err)
 		/* Manually set EOS if FIN already reached as futures RESET_STREAM will be ignored in this case. */
 		if (qcs_sc(qcs) && se_fl_test(qcs->sd, SE_FL_EOI)) {
 			se_fl_set(qcs->sd, SE_FL_EOS);
+			/* On the frontend side, the client no longer wants
+			 * the response: it is an abort. On the backend side,
+			 * a server may stop the request emission once the
+			 * response was fully sent (RFC9114#4.1).
+			 */
+			if (!(qcc->flags & QC_CF_IS_BACK))
+				se_fl_set(qcs->sd, SE_FL_ERROR);
 			se_report_term_evt(qcs->sd, (qcc->flags & QC_CF_ERR_CONN ? se_tevt_type_rcv_err : se_tevt_type_eos));
 			qcs_alert(qcs);
 		}
