@@ -1,0 +1,77 @@
+varnishtest "TLS ClientHello: a handshake fragmented across records must not desync SNI parsing"
+
+#REGTEST_TYPE=bug
+
+# TLS allows a handshake message to span several records (RFC 8446 5.1), so
+# the extensions must not be read past the end of the record the handshake
+# header was read from.
+#
+# This hello is cut right after the 2-byte extensions length.  The next bytes
+# are record 2's header, 16 03 01 01 40, read as extension type 0x1603 and
+# length 0x0101 (257), which is skipped; 4 + 257 - 5 = 256, so parsing lands
+# 256 bytes into record 2's payload, on a decoy server_name
+# ("public.example") hidden in an unknown extension 0x1337, while the TLS
+# server behind reads the real server_name ("admin.internal") first.
+#
+# With the desync req.ssl_sni returns the decoy and the allowlist accepts.
+# With the record bound the hello is not parseable and the session is rejected.
+
+feature ignore_unknown_macro
+
+syslog S1 -level info {
+    # control: single-record ClientHello, the real SNI is reported
+    recv
+    expect ~ "[^:\\[ ]\\[${h1_pid}\\]: sni=admin.internal$"
+    # fragmented ClientHello: not parseable, no SNI
+    recv
+    expect ~ "[^:\\[ ]\\[${h1_pid}\\]: sni=-$"
+} -start
+
+haproxy h1 -conf {
+    global
+        .if feature(THREAD)
+            thread-groups 1
+        .endif
+        nbthread 1
+
+    defaults
+        mode tcp
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe1
+        bind "fd@${fe1}"
+        log ${S1_addr}:${S1_port} local0
+        log-format "sni=%[var(txn.sni)]"
+
+        tcp-request inspect-delay 100ms
+        tcp-request content set-var(txn.sni) req.ssl_sni
+        tcp-request content accept if { req.ssl_sni -i public.example }
+        tcp-request content reject
+
+    backend be1
+        server s1 "${tmpdir}/absent.sock"
+} -start
+
+# Control: well-formed ClientHello in a single record, asking for
+# admin.internal.  Rejected, and the fetch must report the real name.
+client c1 -connect ${h1_fe1_sock} {
+    sendhex "16 03 01 00 48 01 00 00 44 03 03 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 04 13 01 13 02 01 00 00 17 00 00 00 13 00 11 00 00 0e 61 64 6d 69 6e 2e 69 6e 74 65 72 6e 61 6c"
+    delay 0.3
+} -run
+
+# Fragmented ClientHello, both records in a single write:
+#   record 1: 49-byte payload, handshake header + ClientHello up to the
+#             extensions length, declaring a 365-byte handshake
+#   record 2: 5-byte header + 320-byte payload: real extensions (88 bytes,
+#             first is server_name admin.internal), unknown extension
+#             0x1337 (4 + 228 bytes) holding 164 bytes of padding, the decoy
+#             server_name public.example at payload offset 256, then 41
+#             bytes of tail.
+client c2 -connect ${h1_fe1_sock} {
+    sendhex "16 03 01 00 31 01 00 01 6d 03 03 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 11 00 00 04 13 01 13 02 01 00 01 40 16 03 01 01 40 00 00 00 13 00 11 00 00 0e 61 64 6d 69 6e 2e 69 6e 74 65 72 6e 61 6c 00 2b 00 03 02 03 04 00 0a 00 04 00 02 00 1d 00 0d 00 04 00 02 04 03 00 33 00 26 00 24 00 1d 00 20 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 42 13 37 00 e4 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 50 00 00 00 13 00 11 00 00 0e 70 75 62 6c 69 63 2e 65 78 61 6d 70 6c 65 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51 51"
+    delay 0.3
+} -run
+
+syslog S1 -wait
