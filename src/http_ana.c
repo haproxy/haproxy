@@ -1222,8 +1222,9 @@ static __inline int do_l7_retry(struct stream *s, struct stconn *sc)
 	req = &s->req;
 	res = &s->res;
 
-	/* Remove any write error from the request, and read error from the response */
-	s->scf->flags &= ~(SC_FL_EOS|SC_FL_ABRT_DONE|SC_FL_ABRT_WANTED);
+	/* Remove any write error from the request, and read error from the
+	 * response. Flags of the backend SC are reset with its endpoint.
+	 */
 	req->flags &= ~(CF_WRITE_TIMEOUT|CF_WROTE_DATA);
 	res->flags &= ~(CF_READ_TIMEOUT | CF_READ_EVENT);
 	res->analysers &= AN_RES_FLT_END;
