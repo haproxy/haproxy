@@ -3910,7 +3910,8 @@ struct task *manage_proxy(struct task *t, void *context, unsigned int state)
 	 * be in neither list. Any entry being dumped will have ref_cnt > 0.
 	 * However we protect tables that are being synced to peers.
 	 */
-	if (unlikely(stopping && (p->flags & (PR_FL_DISABLED|PR_FL_STOPPED)) && p->table && p->table->current)) {
+	if (unlikely(stopping && (p->flags & (PR_FL_DISABLED|PR_FL_STOPPED)) && p->table &&
+	             (p->table->current || (p->flags & PR_FL_TABLE_TRIMMED)))) {
 
 		if (!p->table->refcnt) {
 			/* !table->refcnt means there
@@ -3928,21 +3929,22 @@ struct task *manage_proxy(struct task *t, void *context, unsigned int state)
 			 * at the same time
 			 *
 			 * Moreover, we must also anticipate the pool_gc() call which
-			 * will also be much slower if there is too much work at once
+			 * will also be much slower if there is too much work at once,
+			 * but doing it too often will lock the allocator too long, so
+			 * we do it once per table that we managed to flush.
 			 */
 			cleaned_up = stktable_trash_oldest(p->table);
 			if (cleaned_up) {
-				/* immediately release freed memory since we are stopping */
-				pool_gc(NULL);
-				if (cleaned_up) {
-					/* it is very likely that there are still trashable
-					 * entries in the table, reschedule a new cleanup
-					 * attempt ASAP
-					 */
-					t->expire = TICK_ETERNITY;
-					task_wakeup(t, TASK_WOKEN_RES);
-					return t;
-				}
+				/* mention that we did some cleanup */
+				p->flags |= PR_FL_TABLE_TRIMMED;
+
+				/* it is very likely that there are still trashable
+				 * entries in the table, reschedule a new cleanup
+				 * attempt ASAP.
+				 */
+				t->expire = TICK_ETERNITY;
+				task_wakeup(t, TASK_WOKEN_RES);
+				return t;
 			}
 		}
 		if (p->table->current) {
@@ -3950,6 +3952,11 @@ struct task *manage_proxy(struct task *t, void *context, unsigned int state)
 			 * for cleanup, let's recheck in one second
 			 */
 			next = tick_first(next, tick_add(now_ms, 1000));
+		}
+		else if (p->flags & PR_FL_TABLE_TRIMMED) {
+			/* immediately release freed memory since we are stopping */
+			p->flags &= ~PR_FL_TABLE_TRIMMED;
+			pool_gc(NULL);
 		}
 	}
 

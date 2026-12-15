@@ -260,6 +260,7 @@ enum PR_SRV_STATE_FILE {
 #define PR_FL_NON_PURGEABLE      0x00000200  /* Proxy referenced by config elements which prevent its runtime removal. */
 #define PR_FL_FILTER_LEGACY      0x00000400  /* An explicit legacy "filter" directive was used */
 #define PR_FL_TO_PURGE           0x00000800  /* proxy will be deleted when unused - backend only */
+#define PR_FL_TABLE_TRIMMED      0x00001000  /* set when objects were trimmed from the table */
 
 struct stream;
 
