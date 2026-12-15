@@ -2123,8 +2123,15 @@ static inline void h2s_propagate_term_flags(struct h2c *h2c, struct h2s *h2s)
 			se_fl_set(h2s->sd, SE_FL_ERROR);
 			se_report_term_evt(h2s->sd, (h2c->flags & H2_CF_ERROR ? se_tevt_type_truncated_rcv_err : se_tevt_type_truncated_eos));
 		}
-		else
+		else {
+			/* On the frontend side, a connection closed at the TCP
+			 * level before the end of the response is an abort,
+			 * even if the request was fully received.
+			 */
+			if (!(h2c->flags & H2_CF_IS_BACK) && h2c_read0_pending(h2c) && !(h2s->flags & H2_SF_ES_SENT))
+				se_fl_set(h2s->sd, SE_FL_ERROR);
 			se_report_term_evt(h2s->sd, (h2c->flags & H2_CF_ERROR ? se_tevt_type_rcv_err : se_tevt_type_eos));
+		}
 	}
 	if (se_fl_test(h2s->sd, SE_FL_ERR_PENDING))
 		se_fl_set(h2s->sd, SE_FL_ERROR);
@@ -2922,6 +2929,12 @@ static void h2s_wake_one_stream(struct h2s *h2s)
 			h2s->st = H2_SS_HREM;
 		else if (h2s->st == H2_SS_HLOC)
 			h2s_close(h2s);
+
+		/* Report the read0 now if there is no more data for the
+		 * stream, because it may not try to receive anymore.
+		 */
+		if (!h2s_rxbuf_cnt(h2s))
+			h2s_propagate_term_flags(h2c, h2s);
 	}
 
 	if ((h2s->st != H2_SS_CLOSED) &&
