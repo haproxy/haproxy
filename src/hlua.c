@@ -10920,6 +10920,7 @@ out:
 	return;
 
 error:
+	applet_set_eos(ctx);
 	applet_set_error(ctx);
 	tcp_ctx->flags |= APPLET_DONE;
 	goto out;
@@ -11268,8 +11269,10 @@ void hlua_applet_http_fct(struct appctx *ctx)
 		applet_set_eoi(ctx);
 		applet_set_eos(ctx);
 	}
-	else
+	else {
+		applet_set_eos(ctx);
 		applet_set_error(ctx);
+	}
 
 	if (!(strm->flags & SF_ERR_MASK))
 		strm->flags |= SF_ERR_RESOURCE;

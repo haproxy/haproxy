@@ -1,0 +1,45 @@
+varnishtest "Lua: check errors of Lua services are reported to the stream"
+
+# A TCP service and an HTTP service send some data and fail. The client
+# connections must be closed when the error occurs, without waiting for a
+# timeout.
+
+feature cmd "$HAPROXY_PROGRAM -cc 'feature(LUA)'"
+feature ignore_unknown_macro
+
+haproxy h1 -conf {
+    global
+    .if feature(THREAD)
+        thread-groups 1
+    .endif
+        tune.lua.bool-sample-conversion normal
+        lua-load ${testdir}/applet_error.lua
+
+    defaults
+        timeout client 30s
+        timeout server 30s
+        timeout connect 1s
+
+    frontend fe1
+        mode tcp
+        bind "fd@${fe1}"
+        tcp-request content use-service lua.tcperr
+
+    frontend fe2
+        mode http
+        bind "fd@${fe2}"
+        http-request use-service lua.httperr
+} -start
+
+client c1 -connect ${h1_fe1_sock} {
+    recv 6
+    expect_close
+} -run
+
+client c2 -connect ${h1_fe2_sock} {
+    txreq
+    rxresphdrs
+    expect resp.status == 200
+    recv 7
+    expect_close
+} -run
