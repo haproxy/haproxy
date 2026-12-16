@@ -5692,7 +5692,12 @@ struct task *h2_timeout_task(struct task *t, void *context, unsigned int state)
 			return t;
 		}
 
-		if (h2c->flags & H2_CF_IDL_PING) {
+		/* Schedule a PING emission and wait for its response. If the
+		 * previous one is still waiting to be emitted, the peer did
+		 * not let us send it for a whole period, so the connection is
+		 * considered dead and expires below.
+		 */
+		if ((h2c->flags & (H2_CF_IDL_PING|H2_CF_IDL_PING_SENT)) == H2_CF_IDL_PING) {
 			h2c->flags |= H2_CF_IDL_PING_SENT;
 			tasklet_wakeup(h2c->wait_event.tasklet);
 			TRACE_DEVEL("leaving (idle ping)", H2_EV_H2C_WAKE, h2c->conn);

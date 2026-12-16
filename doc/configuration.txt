@@ -18902,9 +18902,10 @@ idle-ping <delay>
   May be used in the following contexts: tcp, http, log
 
   Define an interval for periodic liveliness on idle frontend connections. If
-  the peer is unable to respond before the next scheduled test, the connection
-  is closed. Else, the client timeout is refreshed and the connection is kept.
-  Note that http-request/http-keep-alive timers run in parallel and are not
+  the peer is unable to respond before the next scheduled test, or if the ping
+  cannot be emitted during a whole interval, the connection is closed.
+  Otherwise, the client timeout is refreshed and the connection is kept. Note
+  that http-request/http-keep-alive timers run in parallel and are not
   refreshed by idle-ping.
 
   This feature relies on specific underlying protocol support. For now, only H2
@@ -20161,10 +20162,11 @@ idle-ping <delay>
   May be used in the following contexts: tcp, http, log
 
   Define an interval for periodic liveliness on idle backend connections. If
-  the peer is unable to respond before the next scheduled test, the connection
-  is closed. This keyword refers to the backend side, so it is useful to check
-  that idle connections are still usable. Note that this won't prevent the
-  connection from being destroyed on idle pool purge.
+  the peer is unable to respond before the next scheduled test, or if the ping
+  cannot be emitted during a whole interval, the connection is closed. This
+  keyword refers to the backend side, so it is useful to check that idle
+  connections are still usable. Note that this won't prevent the connection
+  from being destroyed on idle pool purge.
 
   This feature relies on specific underlying protocol support. For now, only H2
   mux implements it. Idle-ping is simply ignored by other protocols.
