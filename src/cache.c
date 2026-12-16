@@ -2383,6 +2383,11 @@ static void http_cache_io_handler(struct appctx *appctx)
 			ret = htx_cache_dump_msg(appctx, res_htx, len, HTX_BLK_UNUSED);
 			if (ret < len) {
 				applet_fl_set(appctx, APPCTX_FL_OUTBLK_FULL);
+				/* Now that all DATA blocks were forwarded, the only
+				 * blocks that can remain are trailers, so not zero-copy.
+				 */
+				if (!appctx->to_forward)
+					se_fl_clr(appctx->sedesc, SE_FL_MAY_FASTFWD_PROD);
 				goto out;
 			}
 		}
