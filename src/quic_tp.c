@@ -801,11 +801,32 @@ int quic_transport_params_store(struct quic_conn *qc, int server,
 		}
 	}
 
-	/* Update the connection from transport parameters received */
-	if (tx_params->version_information.negotiated_version &&
-	    tx_params->version_information.negotiated_version != qc->original_version)
-		qc->negotiated_version =
-			qc->tx.params.version_information.negotiated_version;
+	/* Update the connection from transport parameters received.
+	 *
+	 * A QUIC server must know the negotiated version from here: it is used
+	 * to derive the next secrets before SSL_do_handshake() returns. It is
+	 * set by qc_conn_finalize(), only once and together with the Initial
+	 * TLS context for this version: ->negotiated_version must never be set
+	 * without ->nictx.
+	 */
+	if (server) {
+		if (tx_params->version_information.negotiated_version &&
+		    tx_params->version_information.negotiated_version != qc->original_version)
+			qc->negotiated_version =
+				qc->tx.params.version_information.negotiated_version;
+	}
+	else if (!qc_conn_finalize(qc, 1)) {
+		TRACE_ERROR("connection finalization failed", QUIC_EV_TRANSP_PARAMS, qc);
+		/* RFC 9000 20.1: an internal error prevents the connection
+		 * from continuing.
+		 *
+		 * quic_tls_finalize() left ->negotiated_version unset, so the
+		 * CONNECTION_CLOSE is built with the Initial keys of the
+		 * original version.
+		 */
+		quic_set_connection_close(qc, quic_err_transport(QC_ERR_INTERNAL_ERROR));
+		return 1;
+	}
 
 	if (tx_params->max_ack_delay)
 		qc->max_ack_delay = tx_params->max_ack_delay;

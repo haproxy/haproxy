@@ -1246,20 +1246,22 @@ void quic_tls_ctx_free(struct quic_tls_ctx **ctx)
 }
 
 /* Finalize <qc> QUIC connection:
- * - allocated and initialize the Initial QUIC TLS context for negotiated
- *   version if needed,
+ * - allocated and initialize the Initial QUIC TLS context for the version
+ *   negotiated from the peer transport parameters if needed,
  * - derive the secrets for this context,
- * - set them into the TLS stack,
+ * - set ->negotiated_version, only when this context is usable.
  *
  * Return 1 if succeeded, 0 if not.
  */
 int quic_tls_finalize(struct quic_conn *qc, int server)
 {
+	const struct quic_version *ver =
+		qc->tx.params.version_information.negotiated_version;
 	int ret = 0;
 
 	TRACE_ENTER(QUIC_EV_CONN_NEW, qc);
 
-	if (!qc->negotiated_version)
+	if (!ver || ver == qc->original_version)
 		goto done;
 
 	qc->nictx = pool_alloc(pool_head_quic_tls_ctx);
@@ -1267,10 +1269,11 @@ int quic_tls_finalize(struct quic_conn *qc, int server)
 		goto err;
 
 	quic_tls_ctx_reset(qc->nictx);
-	if (!qc_new_isecs(qc, qc->nictx, qc->negotiated_version,
+	if (!qc_new_isecs(qc, qc->nictx, ver,
 	                  qc->odcid.data, qc->odcid.len, server))
 		goto err;
 
+	qc->negotiated_version = ver;
  done:
 	ret = 1;
  out:
