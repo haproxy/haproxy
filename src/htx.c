@@ -1048,7 +1048,8 @@ size_t htx_xfer(struct htx *dst, struct htx *src, size_t count, unsigned int fla
 
 /* Replaces an header by a new one. The new header can be smaller or larger than
  * the old one. It returns the new block on success, otherwise it returns NULL.
- * The header name is always lower cased.
+ * The header name is always lower cased. NULL is returned if the replacement
+ * would create an empty block (empty name and empty value).
  */
 struct htx_blk *htx_replace_header(struct htx *htx, struct htx_blk *blk,
 				   const struct ist name, const struct ist value)
@@ -1063,6 +1064,9 @@ struct htx_blk *htx_replace_header(struct htx *htx, struct htx_blk *blk,
 		return NULL;
 
 	if (name.len > HTX_HDR_NAME_MAX_LEN || value.len > HTX_HDR_VALUE_MAX_LEN)
+		return NULL;
+
+	if (!name.len && !value.len)
 		return NULL;
 
 	delta = name.len + value.len - htx_get_blksz(blk);
