@@ -5694,7 +5694,7 @@ struct task *h2_timeout_task(struct task *t, void *context, unsigned int state)
 			h2c->flags |= H2_CF_IDL_PING_SENT;
 			tasklet_wakeup(h2c->wait_event.tasklet);
 			TRACE_DEVEL("leaving (idle ping)", H2_EV_H2C_WAKE, h2c->conn);
-			t->expire = conn_idle_ping(h2c->conn);
+			t->expire = tick_add_ifset(now_ms, conn_idle_ping(h2c->conn));
 			HA_SPIN_UNLOCK(IDLE_CONNS_LOCK, &idle_conns[tid].idle_conns_lock);
 			return t;
 		}
