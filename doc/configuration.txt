@@ -10756,7 +10756,7 @@ monitor-uri <uri>
 
 option abortonclose
 no option abortonclose
-  Enable or disable early abortion of not started processing when client closes
+  Enable or disable the abortion of the processing when client closes
 
   May be used in the following contexts: tcp, http
 
@@ -10785,34 +10785,46 @@ no option abortonclose
   facing such a half-close situation would break a number of TCP applications
   and even some HTTP ones on internal networks interacting with legacy agents.
 
-  The "abortonclose" option permits to choose the desired behavior:
-    - when present in a frontend, it will avoid processing TLS handshakes which
-      are pending on a half-closed connection. This can be the result of a user
-      hitting "reload" during an HTTPS request under high load such as a VRRP
+  The "abortonclose" option permits to choose the desired behavior. It is only
+  evaluated on the frontend side:
+    - it will avoid processing TLS handshakes which are pending on a
+      half-closed connection. This can be the result of a user hitting
+      "reload" during an HTTPS request under high load such as a VRRP
       fail-over between an active HAProxy node and the backup one: all clients
       reconnect at the same time to the new node, and all have to perform a
       costly, full TLS handshake. If it takes more than a few seconds, it's
       likely that some users will give up, and it's pointless to waste CPU
       cycles on their handshakes. Given the CPU cost of TLS handshakes, it is
       recommended to leave this option enabled on internet-facing frontends.
-      This is the default for incoming TLS connections.
 
-    - when present in a backend, it will cause half-closed connections to try
-      to abort a request that was not yet sent to a server (i.e. when it's
-      pending in the queue or when trying to connect). If the request is
-      already being served by a server, then the connection to the server is
-      in turn switched to half-close to indicate the same condition to the
-      server, which will then decide how to proceed. This is the default for
-      HTTP-mode backends.
+    - for HTTP/1 client connections, when the client closes its connection
+      after sending a complete request but before the end of the response, the
+      request is aborted, whatever its processing stage (pending in the queue,
+      connection attempts, waiting for the server response or forwarding of
+      the response). The server connection, if any, is closed. If the option
+      is disabled, the client close is ignored: the response is sent to the
+      client and the connection is closed once it is finished. Note that a
+      client close in the middle of a request is always an abort, and that
+      for a tunnel attempt (CONNECT or protocol upgrade request), a close
+      received after some tunneled data is forwarded to the server, as for an
+      established tunnel.
 
-  The recommendation is to enable this option on internet-facing TLS endpoints
-  and HTTP services, and to disable it for pure TCP ones as well as unexposed
-  legacy environments. It is enabled by default in HTTP backends, and may be
-  forcefully disabled by prepending the "no" keyword before it, either in the
-  backend section itself, or in the "defaults" section it inherits from. It is
-  also enabled by default for TLS listeners and may be forcefully disabled as
-  well by specifying "no option abortonclose" in the frontend or in the
-  "defaults" section it inherits from.
+  This option is enabled by default. It may be forcefully disabled by
+  prepending the "no" keyword before it, either in the frontend section itself
+  or in the "defaults" section it inherits from.
+
+  It has no effect in a backend section. It is also meaningless for HTTP/2 and
+  HTTP/3 because these protocols are not ambiguous: the end of the request is
+  explicitly signaled, and a client closing its connection before the end of
+  the response or resetting its stream always aborts the request. And it has
+  no effect for TCP streams, except for the TLS handshakes: a client close is
+  always forwarded to the server. During the connection attempts, it aborts
+  them only if there are no pending data for the server.
+
+  The recommendation is to keep this option enabled on internet-facing
+  endpoints, and to disable it for unexposed legacy environments where HTTP/1
+  clients may close their sending side after their request while waiting for
+  the response.
 
   If this option has been enabled in a "defaults" section, it can be disabled
   in a specific instance by prepending the "no" keyword before it.
