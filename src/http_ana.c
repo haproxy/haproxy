@@ -280,6 +280,21 @@ int http_wait_for_request(struct stream *s, struct channel *req, int an_bit)
 		}
 	}
 
+	/* if the frontend has "option http-use-proxy-header", we'll check if
+	 * we have what looks like a proxied connection instead of a connection,
+	 * and in this case set the TX_USE_PX_CONN flag to use Proxy-connection.
+	 * Note that this is *not* RFC-compliant, however browsers and proxies
+	 * happen to do that despite being non-standard :-(
+	 * We consider that a request not beginning with either '/' or '*' is
+	 * a proxied connection, which covers both "scheme://location" and
+	 * CONNECT ip:port.
+	 * It must be done before emitting any log to not rely on the start-line
+	 * after the evaluation of log-format strings.
+	 */
+	if ((sess->fe->options2 & PR_O2_USE_PXHDR) &&
+	    *HTX_SL_REQ_UPTR(sl) != '/' && *HTX_SL_REQ_UPTR(sl) != '*')
+		txn->flags |= TX_USE_PX_CONN;
+
 	/*
 	 * 3: Maybe we have to copy the original REQURI for the logs ?
 	 * Note: we cannot log anymore if the request has been
@@ -312,19 +327,6 @@ int http_wait_for_request(struct stream *s, struct channel *req, int an_bit)
 			ha_alert("HTTP logging : out of memory.\n");
 		}
 	}
-
-	/* if the frontend has "option http-use-proxy-header", we'll check if
-	 * we have what looks like a proxied connection instead of a connection,
-	 * and in this case set the TX_USE_PX_CONN flag to use Proxy-connection.
-	 * Note that this is *not* RFC-compliant, however browsers and proxies
-	 * happen to do that despite being non-standard :-(
-	 * We consider that a request not beginning with either '/' or '*' is
-	 * a proxied connection, which covers both "scheme://location" and
-	 * CONNECT ip:port.
-	 */
-	if ((sess->fe->options2 & PR_O2_USE_PXHDR) &&
-	    *HTX_SL_REQ_UPTR(sl) != '/' && *HTX_SL_REQ_UPTR(sl) != '*')
-		txn->flags |= TX_USE_PX_CONN;
 
 	/* 5: we may need to capture headers */
 	if (unlikely((s->logs.logwait & LW_REQHDR) && s->req_cap))
@@ -2475,6 +2477,22 @@ int http_apply_redirect_rule(struct redirect_rule *rule, struct stream *s, struc
 			struct ist path, host;
 			struct http_uri_parser parser;
 
+			/* The log-format string must be evaluated first to not
+			 * keep any pointer on the content of the HTX message
+			 * during this evaluation.
+			 */
+			if (rule->rdr_str) { /* this is an old "redirect" rule */
+				/* add scheme */
+				if (!chunk_memcat(chunk, rule->rdr_str, rule->rdr_len))
+					goto fail;
+			}
+			else {
+				/* add scheme with executing log format */
+				chunk->data += build_logline(s, chunk->area + chunk->data,
+							     chunk->size - chunk->data,
+							     &rule->rdr_fmt);
+			}
+
 			host = ist("");
 			ctx.blk = NULL;
 			if (http_find_header(htx, ist("Host"), &ctx, 0))
@@ -2499,17 +2517,6 @@ int http_apply_redirect_rule(struct redirect_rule *rule, struct stream *s, struc
 			else
 				path = ist("/");
 
-			if (rule->rdr_str) { /* this is an old "redirect" rule */
-				/* add scheme */
-				if (!chunk_memcat(chunk, rule->rdr_str, rule->rdr_len))
-					goto fail;
-			}
-			else {
-				/* add scheme with executing log format */
-				chunk->data += build_logline(s, chunk->area + chunk->data,
-							     chunk->size - chunk->data,
-							     &rule->rdr_fmt);
-			}
 			/* add "://" + host + path */
 			if (!chunk_memcat(chunk, "://", 3) ||
 			    !chunk_memcat(chunk, host.ptr, host.len) ||
@@ -2530,6 +2537,27 @@ int http_apply_redirect_rule(struct redirect_rule *rule, struct stream *s, struc
 			struct ist path;
 			struct http_uri_parser parser;
 
+			/* The log-format string must be evaluated first to not
+			 * keep any pointer on the content of the HTX message
+			 * during this evaluation.
+			 */
+			if (rule->rdr_str) { /* this is an old "redirect" rule */
+				/* add prefix. Note that if prefix == "/", we don't want to
+				 * add anything, otherwise it makes it hard for the user to
+				 * configure a self-redirection.
+				 */
+				if (rule->rdr_len != 1 || *rule->rdr_str != '/') {
+					if (!chunk_memcat(chunk, rule->rdr_str, rule->rdr_len))
+						goto fail;
+				}
+			}
+			else {
+				/* add prefix with executing log format */
+				chunk->data += build_logline(s, chunk->area + chunk->data,
+							     chunk->size - chunk->data,
+							     &rule->rdr_fmt);
+			}
+
 			sl = http_get_stline(htx);
 			parser = http_uri_parser_init(htx_sl_req_uri(sl));
 			path = http_parse_path(&parser);
@@ -2548,23 +2576,6 @@ int http_apply_redirect_rule(struct redirect_rule *rule, struct stream *s, struc
 			}
 			else
 				path = ist("/");
-
-			if (rule->rdr_str) { /* this is an old "redirect" rule */
-				/* add prefix. Note that if prefix == "/", we don't want to
-				 * add anything, otherwise it makes it hard for the user to
-				 * configure a self-redirection.
-				 */
-				if (rule->rdr_len != 1 || *rule->rdr_str != '/') {
-					if (!chunk_memcat(chunk, rule->rdr_str, rule->rdr_len))
-						goto fail;
-				}
-			}
-			else {
-				/* add prefix with executing log format */
-				chunk->data += build_logline(s, chunk->area + chunk->data,
-							     chunk->size - chunk->data,
-							     &rule->rdr_fmt);
-			}
 
 			/* no prefix (special prefix "/" or empty log format) */
 			if (!chunk->data && !http_redirect_protect_self_path(chunk, path))

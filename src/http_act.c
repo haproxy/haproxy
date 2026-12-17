@@ -524,6 +524,21 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 	output  = alloc_trash_chunk();
 	if (!replace || !output)
 		goto fail_alloc;
+
+	/* The format must be evaluated before the regex execution because
+	 * some sample fetches or converters may rely on <pmatch> too (for
+	 * instance map_regm). So back-references would be lost. It must also be
+	 * evaluated before getting the uri to not keep any pointer on the
+	 * content of the HTX message during this evaluation.
+	 */
+	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
+
+	/* Back-references must only come from the configuration, never
+	 * from the sample expansions.
+	 */
+	if (exp_replace_count_backrefs(replace->area, EXP_REPL_F_BACKREF_ONLY) != rule->arg.http.i)
+		goto fail_rewrite;
+
 	uri = htx_sl_req_uri(http_get_stline(htxbuf(&s->req.buf)));
 
 	if (rule->action == 1) { // replace-path
@@ -537,18 +552,6 @@ static enum act_return http_action_replace_uri(struct act_rule *rule, struct pro
 
 	if (!istlen(uri))
 		goto leave;
-
-	/* The format must be evaluated before the regex execution because
-	 * some sample fetches or converters may rely on <pmatch> too (for
-	 * instance map_regm). So back-references would be lost.
-	 */
-	replace->data = build_logline(s, replace->area, replace->size, &rule->arg.http.fmt);
-
-	/* Back-references must only come from the configuration, never
-	 * from the sample expansions.
-	 */
-	if (exp_replace_count_backrefs(replace->area, EXP_REPL_F_BACKREF_ONLY) != rule->arg.http.i)
-		goto fail_rewrite;
 
 	if (!regex_exec_match2(rule->arg.http.re, uri.ptr, uri.len, MAX_MATCH, pmatch, 0))
 		goto leave;
