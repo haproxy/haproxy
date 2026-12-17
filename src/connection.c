@@ -749,10 +749,9 @@ void conn_free(struct connection *conn)
 		rhttp_notify_preconn_err(l);
 		HA_ATOMIC_DEC(&th_ctx->nb_rhttp_conns);
 	}
-	else if (conn->flags & CO_FL_REVERSED) {
+	else if ((conn->flags & CO_FL_REVERSED) && objt_listener(conn->target)) {
 		HA_ATOMIC_DEC(&th_ctx->nb_rhttp_conns);
 	}
-
 
 	conn_force_unsubscribe(conn);
 	pool_free(pool_head_connection, conn);
