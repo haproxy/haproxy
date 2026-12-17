@@ -274,7 +274,7 @@ struct task *rhttp_process(struct task *task, void *ctx, unsigned int state)
 		}
 		else {
 			/* Spurious receiver task woken up despite pend_conn not ready/on error. */
-			BUG_ON(!(conn->flags & CO_FL_ACT_REVERSING));
+			BUG_ON(!(conn->flags & CO_FL_REVERSING));
 
 			/* Deactivate task first, will be rearmed if a new
 			 * reversible conn is setup via accept_conn callback.
@@ -485,8 +485,8 @@ struct connection *rhttp_accept_conn(struct listener *l, int *status)
 	}
 
 	/* listener_accept() must not be called if no pending connection is not yet reversed. */
-	BUG_ON(!(conn->flags & CO_FL_ACT_REVERSING));
-	conn->flags &= ~CO_FL_ACT_REVERSING;
+	BUG_ON(!(conn->flags & CO_FL_REVERSING));
+	conn->flags &= ~CO_FL_REVERSING;
 	conn->flags |= CO_FL_REVERSED;
 	CALL_MUX_NO_RET(conn->mux, ctl(conn, MUX_CTL_REVERSE_CONN, NULL));
 

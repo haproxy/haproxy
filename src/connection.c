@@ -3197,7 +3197,7 @@ int conn_reverse(struct connection *conn)
 
 		conn_frontend_init(conn);
 		conn->target = &l->obj_type;
-		conn->flags |= CO_FL_ACT_REVERSING;
+		conn->flags |= CO_FL_REVERSING;
 		task_wakeup(l->rx.rhttp.task, TASK_WOKEN_RES);
 
 		/* Initialize session origin after reversal. Mandatory for several fetches. */
