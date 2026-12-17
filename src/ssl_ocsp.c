@@ -826,6 +826,7 @@ int ssl_ocsp_create_request_details(const OCSP_CERTID *certid, struct buffer *re
                                     struct buffer *req_body, char **err)
 {
 	int errcode = -1;
+	int len;
 	OCSP_REQUEST *ocsp;
 	struct buffer *bin_request = get_trash_chunk();
 	unsigned char *outbuf = (unsigned char*)b_orig(bin_request);
@@ -849,11 +850,18 @@ int ssl_ocsp_create_request_details(const OCSP_CERTID *certid, struct buffer *re
 		goto end;
 	}
 
-	bin_request->data = i2d_OCSP_REQUEST(ocsp, &outbuf);
-	if (b_data(bin_request) <= 0) {
-		memprintf(err, "%si2d_OCSP_REQUEST() error\n", *err ? *err : "");
+	len = i2d_OCSP_REQUEST(ocsp, NULL);
+	if (len <= 0 || (size_t)len > b_size(bin_request)) {
+		memprintf(err, "%si2d_OCSP_REQUEST() error or request too large\n", (err && *err) ? *err : "");
 		goto end;
 	}
+
+	len = i2d_OCSP_REQUEST(ocsp, &outbuf);
+	if (len <= 0) {
+		memprintf(err, "%si2d_OCSP_REQUEST() error\n", (err && *err) ? *err : "");
+		goto end;
+	}
+	bin_request->data = len;
 
 	/* HTTP based OCSP requests can use either the GET or the POST method to
 	 * submit their requests. To enable HTTP caching, small requests (that
@@ -886,8 +894,8 @@ int ssl_ocsp_create_request_details(const OCSP_CERTID *certid, struct buffer *re
 		}
 	}
 	else {
-		chunk_cpy(req_body, bin_request);
-		errcode = 0;
+		if (chunk_cpy(req_body, bin_request))
+			errcode = 0;
 	}
 
 
