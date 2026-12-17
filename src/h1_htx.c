@@ -357,7 +357,12 @@ static int h1_postparse_res_hdrs(struct h1m *h1m, union h1_sl *h1sl, struct htx 
 			status = ist("200");
 			reason = ist("OK");
 		}
-		/* FIXME: Check the codes 1xx ? */
+
+		/* Reject 1xx interim responses. There is no way to handle an
+		 * interim response from a FCGI server.
+		 */
+		if (code < 200)
+			goto error;
 	}
 
 	/* reject-status-out-of-range allows to reject out-of-range statuses */
@@ -427,6 +432,13 @@ static int h1_postparse_res_hdrs(struct h1m *h1m, union h1_sl *h1sl, struct htx 
 	}
 
 	flags |= h1m_htx_sl_flags(h1m);
+
+	/* For HTTP/1.1 FCGI responses, the end of the message is always known,
+	 * even without content-length or transfer-encoding header.
+	 */
+	if (!h1sl && (h1m->flags & (H1_MF_VER_11|H1_MF_XFER_LEN)) == H1_MF_VER_11)
+		flags |= HTX_SL_F_XFER_LEN;
+
 	sl = htx_add_stline(htx, HTX_BLK_RES_SL, flags, vsn, status, reason);
 	if (!sl)
 		goto error;

@@ -3556,7 +3556,6 @@ static size_t fcgi_strm_parse_headers(struct fcgi_strm *fstrm, struct h1m *h1m, 
 				      struct buffer *buf, size_t *ofs, size_t max)
 {
 	int ret;
-	struct htx_blk *blk;
 
 	TRACE_ENTER(FCGI_EV_RSP_DATA|FCGI_EV_RSP_HDRS, fstrm->fconn->conn, fstrm, 0, (size_t[]){max});
 	ret = h1_parse_msg_hdrs(h1m, NULL, htx, buf, *ofs, max);
@@ -3567,20 +3566,6 @@ static size_t fcgi_strm_parse_headers(struct fcgi_strm *fstrm, struct h1m *h1m, 
 			fcgi_strm_error(fstrm);
 			fcgi_strm_capture_bad_message(fstrm->fconn, fstrm, h1m, buf);
 		}
-		ret = 0;
-		goto end;
-	}
-
-	/* Reject 1xx interim responses. There is no way to handle an interim
-	 * response from a FCGI server.
-	 */
-	blk = htx_get_head_blk(htx);
-	if (blk && htx_get_blk_type(blk) == HTX_BLK_RES_SL &&
-	    ((const struct htx_sl *)htx_get_blk_ptr(htx, blk))->info.res.status < 200) {
-		htx->flags |= HTX_FL_PARSING_ERROR;
-		TRACE_ERROR("1xx interim response not supported", FCGI_EV_RSP_DATA|FCGI_EV_RSP_HDRS|FCGI_EV_FSTRM_ERR, fstrm->fconn->conn, fstrm);
-		fcgi_strm_error(fstrm);
-		fcgi_strm_capture_bad_message(fstrm->fconn, fstrm, h1m, buf);
 		ret = 0;
 		goto end;
 	}
@@ -3677,16 +3662,6 @@ static size_t fcgi_strm_parse_response(struct fcgi_strm *fstrm, struct buffer *b
 				break;
 
 			TRACE_USER("rcvd H1 response headers", FCGI_EV_RSP_DATA|FCGI_EV_RSP_HDRS, fconn->conn, fstrm, htx);
-
-			if ((h1m->flags & (H1_MF_VER_11|H1_MF_XFER_LEN)) == H1_MF_VER_11) {
-				struct htx_blk *blk = htx_get_head_blk(htx);
-				struct htx_sl *sl;
-
-				if (!blk)
-					break;
-				sl = htx_get_blk_ptr(htx, blk);
-				sl->flags |= HTX_SL_F_XFER_LEN;
-			}
 		}
 		else if (h1m->state < H1_MSG_TRAILERS) {
 			TRACE_PROTO("parsing response payload", FCGI_EV_RSP_DATA|FCGI_EV_RSP_BODY, fconn->conn, fstrm);
