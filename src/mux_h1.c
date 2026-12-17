@@ -1473,7 +1473,7 @@ static int h1_init(struct connection *conn, struct proxy *proxy, struct session 
 
 	/* "auto": untrusted for non-local otherwise trusted */
 	if (!h1c->hdng_prf) {
-		if (conn_get_src(conn) && is_ip_untrusted(conn->src))
+		if (!conn_is_back(conn) && conn_get_src(conn) && is_ip_untrusted(conn->src))
 			h1c->hdng_prf = &http_hardening_untrusted;
 		else
 			h1c->hdng_prf = &http_hardening_trusted;
