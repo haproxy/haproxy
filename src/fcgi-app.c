@@ -369,6 +369,8 @@ static int fcgi_flt_http_headers(struct stream *s, struct filter *filter, struct
 			}
 			end = ultoa_o(len, trash.area, trash.size);
 			if (http_add_header(htx, ist("content-length"), ist2(trash.area, end-trash.area), 0)) {
+				/* the start-line may have been moved */
+				sl = ASSUME_NONNULL(http_get_stline(htx));
 				sl->flags |= HTX_SL_F_CLEN;
 				msg->flags |= HTTP_MSGF_CNT_LEN;
 			}
