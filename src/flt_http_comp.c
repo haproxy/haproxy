@@ -502,6 +502,7 @@ set_compression_header(struct comp_state *st, struct stream *s, struct http_msg 
 		goto error;
 
 	comp_algo = st->comp_algo;
+	chn_prod(msg->chn)->flags |= SC_FL_NO_FASTFWD;
 
 	/* add "Transfer-Encoding: chunked" header */
 	if (!(msg->flags & HTTP_MSGF_TE_CHNK)) {
@@ -574,7 +575,6 @@ set_compression_header(struct comp_state *st, struct stream *s, struct http_msg 
 			goto error;
 	}
 
-	chn_prod(msg->chn)->flags |= SC_FL_NO_FASTFWD;
 	return 1;
 
   error:
