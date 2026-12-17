@@ -770,6 +770,9 @@ static int qc_prep_pkts(struct quic_conn *qc, struct buffer *buf,
 				if (end - pos + dglen < QUIC_INITIAL_PACKET_MINLEN) {
 					TRACE_PROTO("No more enough room to build an Initial packet",
 					            QUIC_EV_CONN_PHPKTS, qc);
+					/* Remove reserve space for metadata header */
+					if (!first_pkt)
+						pos -= QUIC_DGRAM_HEADLEN;
 					break;
 				}
 
