@@ -595,6 +595,9 @@ static int decomp_strm_http_headers(struct stream *s, struct filter *f, struct h
 	if (!(msg->flags & HTTP_MSGF_TE_CHNK)) {
 		if (!http_add_header(htx, ist("Transfer-Encoding"), ist("chunked"), 0))
 			goto error;
+
+		/* the start-line may have been moved */
+		sl = ASSUME_NONNULL(http_get_stline(htx));
 		msg->flags |= HTTP_MSGF_TE_CHNK;
 		sl->flags |= (HTX_SL_F_XFER_ENC|HTX_SL_F_CHNK);
 	}
