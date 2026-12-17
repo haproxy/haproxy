@@ -1567,7 +1567,9 @@ static int h2_init(struct connection *conn, struct proxy *prx, struct session *s
 
 	/* "auto": untrusted for non-local otherwise trusted */
 	if (!h2c->hdng_prf) {
-		if (!conn_is_back(conn) && conn_get_src(conn) && is_ip_untrusted(conn->src))
+		const struct sockaddr_storage *src;
+
+		if (!conn_is_back(conn) && (src = sess_src(sess)) && is_ip_untrusted(src))
 			h2c->hdng_prf = &http_hardening_untrusted;
 		else
 			h2c->hdng_prf = &http_hardening_trusted;

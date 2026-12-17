@@ -41,6 +41,7 @@
 #include <haproxy/quic_fctl.h>
 #include <haproxy/quic_frame.h>
 #include <haproxy/quic_utils.h>
+#include <haproxy/session.h>
 #include <haproxy/trace.h>
 
 /* trace source and events */
@@ -3923,7 +3924,9 @@ static int h3_init(struct qcc *qcc)
 
 	/* "auto": untrusted for non-local otherwise trusted */
 	if (!h3c->hdng_prf) {
-		if (!conn_is_back(qcc->conn) && conn_get_src(qcc->conn) && is_ip_untrusted(qcc->conn->src))
+		const struct sockaddr_storage *src;
+
+		if (!conn_is_back(qcc->conn) && (src = sess_src(qcc->conn->owner)) && is_ip_untrusted(src))
 			h3c->hdng_prf = &http_hardening_untrusted;
 		else
 			h3c->hdng_prf = &http_hardening_trusted;

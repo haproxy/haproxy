@@ -18888,8 +18888,9 @@ http-hardening <name>
   "http-hardening" sections (see section 12.10), which must be declared before
   the bind line. The reserved name "auto" is also accepted to explcitly mean
   "no http-hardening profile". When no profile is set, if the source of the
-  incoming connection comes from a non-local IPv4/v6 address, the "untrusted"
-  profile will be used, otherwise the "trusted" profile is used by default.
+  incoming session (after PROXY protocol / CIP processing) comes from a non-
+  local IPv4/v6 address, the "untrusted" profile will be used, otherwise the
+  "trusted" profile is used by default.
 
 id <id>
   Fixes the socket ID. By default, socket IDs are automatically assigned, but
