@@ -2008,10 +2008,14 @@ void qc_notify_err(struct quic_conn *qc)
 	}
 	else if (qc->conn) {
 		qc->conn->flags |= CO_FL_ERROR | CO_FL_SOCK_RD_SH | CO_FL_SOCK_WR_SH;
-		/* Note: this creation will failed, but the upper layer will be informed
-		 * about this connection errors.
+		/* On the backend side, try to create the MUX: this fails due to
+		 * the error flag but wakes up the stream waiting for the
+		 * connection. This must not be done on the frontend side, where
+		 * a connection without MUX is still in the accept queue and has
+		 * no session yet: the flags above are enough for
+		 * session_accept_fd() to release it.
 		 */
-		if (conn_create_mux(qc->conn, NULL) < 0)
+		if (qc_is_back(qc) && conn_create_mux(qc->conn, NULL) < 0)
 			TRACE_ERROR("mux creation failed", QUIC_EV_CONN_IO_CB, qc);
 	}
 
