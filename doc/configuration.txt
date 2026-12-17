@@ -35278,6 +35278,45 @@ section). Since the same profile may be used on either side, controls are
 expressed relative to the traffic received or sent by that side, and never in
 terms of requests or responses.
 
+In frontends, "bind" lines having no explicit "http-hardening" definition will
+automatically choose one depending on the source of the connection after any
+PROXY protocol or CIP processing is done, so as to consider the advertised
+original address and not just the address of the incoming proxy if any. In this
+case, connections from internal addresses will be assigned a "trusted" profile
+while connections from external addresses will be assigned an "untrusted"
+profile. The distinction between address ranges is the following:
+
+ +--------+---------------------------------------+-----------+
+ | family | address range                         | profile   |
+ +--------+---------------------------------------+-----------+
+ | unix   | any address                           | trusted   |
+ | abns   | any address                           | trusted   |
+ | IPv4   | 0.0.0.0/8      (RFC1122 "this")       | trusted   |
+ | IPv4   | 10.0.0.0/8     (RFC1918 private)      | trusted   |
+ | IPv4   | 127.0.0.0/8    (RFC1122 loopback)     | trusted   |
+ | IPv4   | 169.254.0.0/16 (RFC3927 link-local)   | trusted   |
+ | IPv4   | 172.16.0.0/12  (RFC1918 private)      | trusted   |
+ | IPv4   | 192.168.0.0/16 (RFC1918 private)      | trusted   |
+ | IPv4   | other                                 | untrusted |
+ | IPv6   | fc00::/7       (RFC4193 unique local) | trusted   |
+ | IPv6   | fe80::/10      (RFC4291 link-local)   | trusted   |
+ | IPv6   | fec0::/10      (RFC3879 site-local)   | trusted   |
+ | IPv6   | other                                 | untrusted |
+ +------------------------------------------------+-----------+
+
+The rationale here is to say that when a source IP address cannot come from the
+internet, it is considered as trusted, otherwise untrusted. Note that this can
+have consequences on the automatic classification of partner addresses reaching
+a local HAProxy node over a VPN. In addition it's worth noting that some well
+known address ranges are purposely classified as untrusted because they are not
+normally used to deploy local production systems and are at best used for
+testing:
+  - 192.0.2.0/24 (RFC5737 documentation)
+  - 198.18.0.0/15 (RFC2544 test)
+  - 198.51.100.0/24 (RFC5737 documentation)
+  - 203.0.113.0/24 (RFC5737 documentation)
+  - 2001:db8::/32 (RFC3849 documentation).
+
 http-hardening <name> [from <source>]
   Declares a new hardening profile <name>. A profile can only be declared once.
   The name "auto" is reserved and may neither be defined nor referenced as a
