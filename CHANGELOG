@@ -1,6 +1,183 @@
 ChangeLog :
 ===========
 
+2026/12/17 : 3.6-dev1
+    - MINOR: quic: initialize the flags of the QUIC ssl_sock_ctx
+    - BUG/MINOR: quic: do not use the FD of another thread group's listener
+    - BUG/MEDIUM: cache: do not store unused HTX blocks with the headers
+    - CLEANUP: h3: adjust diverging prototype
+    - BUG/MINOR: h3: remove ambiguity on NULL <prx_counters>
+    - BUG/MINOR: h3: always initialize <hdng_prf> to remove any ambiguity
+    - CLEANUP: h3: reduce header dependency list
+    - MINOR: mux-h1: never negotiate a zero-sized chunk in h1_nego_ff()
+    - BUG/MINOR: mux-h1: support the H2 preface received in several segments
+    - REGTESTS: mux-h1: check the H2 preface received in several segments
+    - MINOR: mux-h1: ignore the trailers when formatting a non-chunked HTX message
+    - BUG/MINOR: mux-fcgi: reject 1xx interim responses from a FCGI server
+    - MINOR: h1: preserve version and method flags when restarting on output_full
+    - BUG/MINOR: flt_trace: consider tunneled data (RAW_DATA blocks) as data
+    - BUG/MINOR: htx: mark the message unordered when inserting headers or trailers
+    - DOC: config: fix the graceful close description of tune.h1.*.glitches-threshold
+    - BUG/MINOR: mux-pt: report send errors in termination events from done_ff()
+    - BUG/MEDIUM: mux-h1: don't swap buffers for a chunk that cannot be framed
+    - BUG/MEDIUM: bwlim: never stop the forwarding on the trailers
+    - BUG/MEDIUM: cache: don't store a close-delimited response cut by an error
+    - BUG/MEDIUM: cache: report the end of message via HTX after a zero-copy forwarding
+    - BUG/MEDIUM: mux-h2: always end the stream with the trailers
+    - BUG/MEDIUM: mux-h2: don't lose EOM when the output buffer is full
+    - BUG/MINOR: mux-h1: skip raw data after a rejected CONNECT again
+    - BUG/MEDIUM: mux-h1: report an error when the payload is smaller than the C-L
+    - BUG/MINOR: http-ana: don't stop waiting for the body on a NOOP block
+    - BUG/MEDIUM: mux-fcgi: accept a request ended by trailers without the EOM
+    - BUG/MINOR: hlua: do nothing in set_eom() if the message is already ended
+    - BUG/MINOR: h3: use the right option to drop the trailers on the backend side
+    - REGTESTS: h3: check the options dropping the trailers on the backend side
+    - BUG/MINOR: mux-fcgi: don't send anything after the end of the request
+    - BUG/MINOR: mux-h2: emit the end of stream in h2_done_ff() on EOI without data
+    - BUG/MINOR: flt-trace: consume the whole block size when dumping HTX data
+    - REGTESTS: http-messaging: fix h1_big_chunk_size_line race on the error report
+    - BUG/MINOR: mux-quic: always notify stream upper layer on reset
+    - SCRIPTS: honor FIPS mode when building AWS-LC
+    - CI: github: check that AWS-LC FIPS mode is active
+    - BUG/MEDIUM: ssl: allow the ML-KEM groups in the FIPS curve check
+    - MINOR: haterm: add timestamps to the haterm stream
+    - MINOR: haterm: report the real times in the X-req and X-rsp headers
+    - DOC: haterm: document the X-req and X-rsp headers
+    - BUG/MINOR: haterm: parse the arguments from the first '?' of the URI
+    - BUG/MINOR: mux-h2: don't reject an empty DATA frame ending a bodyless response
+    - BUG/MINOR: h1: use the right masks to test the accepted HTTP violations
+    - BUG/MINOR: h1: reject a short status code without reason phrase
+    - BUG/MINOR: h1-htx: don't remove data already queued on a chunk parsing error
+    - MINOR: htx: don't mark the message unordered when data follow a NOOP block
+    - BUG/MINOR: htx: remove the EOM flag from a DATA block truncated by htx_truncate()
+    - BUG/MINOR: htx: only rollback blocks copied by the current call in htx_xfer()
+    - BUG/MINOR: htx: preserve the first block when a message is moved to another buffer
+    - BUG/MINOR: chunk: stop chunk_str{,case}cmp() at the end of the string
+    - BUG/MINOR: ssl: report certificate DER conversion failures
+    - BUG/MINOR: ssl: fix GeneralizedTime timezone offset calculation
+    - MINOR: ssl: remove the legacy GeneralizedTime parser
+    - BUG/MINOR: ssl: strip trailing attribute NULs from one-line DNs
+    - BUG/MINOR: ssl: reject truncated RFC2253 distinguished names
+    - CI: github: close issues opened without a type label
+    - BUG/MEDIUM: ssl: avoid fetching curves before the transport handshake
+    - BUG/MEDIUM: ssl: guard curve fetches on failed connections too
+    - BUG/MINOR: haterm: restore the comma before "size=" in X-rsp
+    - BUG/MINOR: haterm: fix the splicing of the responses
+    - OPTIM: haterm: send more payload for each wakeup
+    - MINOR: haterm: let a share of the requests wait another time
+    - MINOR: haterm: add an exponential distribution of the response time
+    - MINOR: haterm: add a lognormal distribution of the response time
+    - DOC: haterm: document the "T", "X" and "d" arguments
+    - MINOR: haterm: also show the help page for "/?h"
+    - MINOR: haterm: add the "e" argument to send an ETag header
+    - MINOR: haterm: add the "v" argument to disable the X-req and X-rsp headers
+    - MINOR: haterm: add the "B" argument to respond after part of the body
+    - DOC: haterm: document the "/?h", "e", "v" and "B" arguments
+    - MINOR: haterm: add the "W" argument for a weighted list of response times
+    - MINOR: haterm: add the "l" argument for a response time growing with the load
+    - DOC: haterm: document the "W" and "l" arguments
+    - MINOR: haterm: add the "Q" argument for a weighted mix of status codes
+    - MINOR: haterm: add the "Y" argument to close a share of the connections
+    - MINOR: haterm: add the "a", "F" and "G" arguments to abort responses
+    - MINOR: haterm: update the frontend counters
+    - DOC: haterm: document the "Q", "Y", "a", "F" and "G" arguments
+    - MINOR: haterm: add the "p" argument to send the payload in pieces
+    - MINOR: haterm: add the "P" argument to pause after the response
+    - DOC: haterm: document the "p" and "P" arguments
+    - MINOR: haterm: add the "b" argument to announce another content-length
+    - DOC: haterm: document the "b" argument and "a" with HTTP/3
+    - BUG/MINOR: haterm: safely scale the a, b and p arguments
+    - BUG/MEDIUM: quic: enforce tune.ssl.lifetime and ticket clamping
+    - BUG/MEDIUM: mux-h2: don't skip partial header frames received on closed stream
+    - BUG/MINOR: sink: omit the trailing NUL from drop reports
+    - BUG/MINOR: ring: reject non-numeric tune.ring.queues values
+    - BUG/MINOR: log: reject out-of-range syslog priorities
+    - BUG/MINOR: log: parse RFC 6587 frame lengths as int
+    - CLEANUP: hlua_fcn: remove unused label in _hlua_listable_patref_pairs_iterator()
+    - BUG/MEDIUM: hlua_fcn: close tiny race when using patref element in _hlua_listable_patref_pairs_iterator()
+    - BUG/MEDIUM: hlua_fcn: fix invalid bref usage for patref iterator
+    - BUG/MEDIUM: hlua_fcn: don't rely on temporary lua object for patref reference
+    - BUG/MEDIUM: queue: dequeue for servers that have no maxconn
+    - BUG/MEDIUM: queue: keep dequeuing after the batch limit is reached
+    - BUG/MEDIUM: server: let backups dequeue when no active server is left
+    - REGTESTS: quic: skip tests using QUIC backends with USE_QUIC_OPENSSL_COMPAT
+    - REGTESTS: quic: add a basic HTTP/3 GET request test
+    - CLEANUP: quic: remove a redundant quic_tls_compat_init() call
+    - BUG/MEDIUM: lb_fwrr: don't remove a server from the tree during a lookup
+    - BUG/MEDIUM: lb_fwrr: keep the server counts consistent with the trees
+    - BUG/MINOR: lb_fwrr: commit the server state before inserting it
+    - BUG/MEDIUM: lb_fwlc: commit the server state before queueing it
+    - MINOR: haterm: report the node name as id in X-rsp
+    - DOC: haterm: document the node name as id in X-rsp
+    - REORG: ssl: move the QUIC listener initializer to ssl_sock.c
+    - MEDIUM: ssl: remove the listener context dispatcher
+    - MEDIUM: ssl: merge QUIC listener context setup into ssl_initial_ctx
+    - MINOR: quic: add tune.quic.{fe,be}.cc.initial-rtt settings
+    - BUG/MINOR: quic: fix 32-bit overflow in quic_get_info()
+    - BUG/MINOR: quic: fix overflows of the pacing interval
+    - MEDIUM: http: refine unmatched quote handling in reverse header values
+    - OPTIM: chunks: align trash pools like buffers
+    - OPTIM: chunk: also align the regular trash buffers
+    - MEDIUM: chunk: add a canary at the end of the trash buffers
+    - BUG/MINOR: http-act: evaluate the replace-uri format before executing the regex
+    - BUG/MAJOR: http-act: reject CR/LF/NUL produced by the replace-* actions
+    - BUG/MEDIUM: http-act: reject back-references injected by the replace-* formats
+    - MEDIUM: http-act: only interpret back-references in replace-* actions
+    - BUG/MINOR: task: free a shared task that destroys itself
+    - BUG/MINOR: task: don't lose a kill that happens when a task stops running
+    - BUG/MINOR: task: count real-time tasks in tasks_in_list
+    - BUG/MINOR: task: count the task in tasks_in_list in task_instant_wakeup()
+    - BUG/MINOR: task: queue at the head again in tasklet_wakeup_after()
+    - BUG/MINOR: task: keep the wakeup order in tasklet_wakeup_after()
+    - BUILD: task: fix build without threads in __task_wakeup()
+    - BUG/MINOR: tcp_act: clean err message for experimental attach-srv rule
+    - BUG/MEDIUM: stream: Disable read timeouts when the work buffer allocation fails
+    - OPTIM: lb-first: do not reposition the server on connection take/drop
+    - BUG/MEDIUM: connection: don't rebuild a partially sent PROXY line
+    - OPTIM: stick-tables: don't lock the entry without byte counters
+    - OPTIM: pattern: index case-insensitive string and prefix matches in trees
+    - BUG/MINOR: rhttp: fix risk of colliding with eternity timer
+    - BUG/MEDIUM: rhttp: apply timeout connect when mounting subsequent conns
+    - BUG/MINOR: rhttp: prevent extra thread migration
+    - BUG/MEDIUM: rhttp: enforce the preconnect retry delay
+    - DOC: security: strengthen the wording and clarify strict expectations
+    - BUG/MINOR: server-state: reject HCHK_STATUS_UNKNOWN as check status
+    - BUG/MEDIUM: backend: queue the evicted idle conn under the idle lock
+    - BUG/MINOR: mux-h2: consider the direction when handling GOAWAY
+    - BUG/MINOR: mux-h2: don't allocate an h2s rxbuf on SALLOC for closed/error streams
+    - BUG/MAJOR: mux-h2: do not try to append trailers to a stream in error
+    - BUG/MINOR: mux-h2: ignore WINDOW_UPDATE frames on streams in error state
+    - BUG/MINOR: http: do not read past end in http_parse_qvalue()
+    - BUG/MEDIUM: map: automatically allocate a large trash if needed on map_regm()
+    - BUG/MINOR: stick-tables: only call pool_gc() once when stopping
+    - BUG/MEDIUM: payload: reject fragmented ClientHello in SNI/ALPN parse
+    - REGTESTS: payload: verify a fragmented ClientHello does not desync SNI
+    - BUG/MINOR: http_ext: fix double "option forwarded" definition causing undefined behavior
+    - BUG/MAJOR: mux-quic: fix BUG_ON() failure on SS/RS send list ordering
+    - BUG/MEDIUM: vars: check smp_dup() in var_to_smp() and init str size/head
+    - BUG/MEDIUM: tcp-rules: do not skip defaults rules after ACL_TEST_MISS
+    - BUG/MEDIUM: mux-h1: block early tunneled data waiting for the server response
+    - BUG/MINOR: mux-h1: don't announce more data when the output is blocked
+    - MEDIUM: mux-h1: don't wait for the server response to forward early tunneled data
+    - MAJOR: mux-h1: handle the abortonclose option in the H1 multiplexer
+    - MEDIUM: mux-h2: report an error when the client closes before the end of the response
+    - MEDIUM: mux-quic: report an error on STOP_SENDING received after the request FIN
+    - MEDIUM: stream/http-ana: remove the abortonclose handling now done by the muxes
+    - MEDIUM: backend/stream: remove the abortonclose support in TCP mode
+    - BUG/MINOR: http-ana: don't reset the client side abort flags on L7 retries
+    - BUG/MINOR: stream: test the right stream connectors to infinitely forward the response
+    - BUG/MEDIUM: hlua: report the errors of Lua services to the stream
+    - BUG/MEDIUM: promex: report the errors of the promex applet to the stream
+    - DOC: config: update the abortonclose option documentation
+    - BUG/MINOR: rhttp: do not account passive reverse in nb_rhttp_conns
+    - MINOR: rhttp: rename conn flag to CO_FL_REVERSING flag
+    - BUG/MEDIUM: rhttp: prevent reverse takeover race on gateway
+    - BUG/MEDIUM: mux-h2: fix timeout task spinning on idle-ping expiration
+    - BUG/MINOR: hardening/muxes: only check the conn source for frontends
+    - BUG/MINOR: hardening: use the session's source address not the connection's
+    - DOC: hardening: explicitly list trusted address ranges
+    - BUG/MEDIUM: mux-h2: expire the connection if idle-ping cannot be emitted
+
 2026/12/02 : 3.6-dev0
     - MINOR: version: mention that it's development again
 
