@@ -267,7 +267,7 @@ static int h1_postparse_req_hdrs(struct h1m *h1m, union h1_sl *h1sl, struct htx 
 	flags |= h1m_htx_sl_flags(h1m);
 
 	sl = htx_add_stline(htx, HTX_BLK_REQ_SL, flags, meth, uri, vsn);
-	if (!sl || !htx_add_all_headers(htx, hdrs))
+	if (!sl)
 		goto error;
 	sl->info.req.meth = h1sl->rq.meth;
 
@@ -279,11 +279,16 @@ static int h1_postparse_req_hdrs(struct h1m *h1m, union h1_sl *h1sl, struct htx 
 		sl->flags |= (HTX_SL_F_HAS_AUTHORITY|HTX_SL_F_HAS_SCHM);
 		if (uri.len > 4 && (uri.ptr[0] | 0x20) == 'h')
 			sl->flags |= ((uri.ptr[4] == ':') ? HTX_SL_F_SCHM_HTTP : HTX_SL_F_SCHM_HTTPS);
-
-		/* absolute-form target URI present, proceed to scheme-based
-		 * normalization */
-		http_scheme_based_normalize(htx);
 	}
+
+	if (!htx_add_all_headers(htx, hdrs))
+		goto error;
+
+	/* absolute-form target URI present, proceed to scheme-based
+	 * normalization */
+	if (h1sl->rq.meth != HTTP_METH_CONNECT &&
+	    uri.len && uri.ptr[0] != '/' && uri.ptr[0] != '*')
+		http_scheme_based_normalize(htx);
 
 	if (h1m->state == H1_MSG_DONE)
 		htx_set_eom(htx);
@@ -423,9 +428,11 @@ static int h1_postparse_res_hdrs(struct h1m *h1m, union h1_sl *h1sl, struct htx 
 
 	flags |= h1m_htx_sl_flags(h1m);
 	sl = htx_add_stline(htx, HTX_BLK_RES_SL, flags, vsn, status, reason);
-	if (!sl || !htx_add_all_headers(htx, hdrs))
+	if (!sl)
 		goto error;
 	sl->info.res.status = code;
+	if (!htx_add_all_headers(htx, hdrs))
+		goto error;
 
 	/* The EOM must not be reported for 1xx interim responses. The final
 	 * response is expected next.
