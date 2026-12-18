@@ -847,8 +847,16 @@ int quic_transport_params_store(struct quic_conn *qc, int server,
 	    (qc->dcid.len && memcmp(qc->dcid.data, iscid->data, qc->dcid.len))) {
 		TRACE_PROTO("initial_source_connection_id transport parameter mismatch",
 		            QUIC_EV_TRANSP_PARAMS, qc);
-		/* Kill the connection as soon as possible */
-		qc_kill_conn(qc);
+		/* RFC 9000 18.2: a mismatch between the
+		 * initial_source_connection_id transport parameter and the
+		 * Source Connection ID of the first Initial packet must be
+		 * treated as a connection error of type
+		 * TRANSPORT_PARAMETER_ERROR.
+		 *
+		 * The Initial keys of the negotiated version are usable here:
+		 * qc_conn_finalize() derived them above.
+		 */
+		quic_set_connection_close(qc, quic_err_transport(QC_ERR_TRANSPORT_PARAMETER_ERROR));
 	}
 
 	return 1;
