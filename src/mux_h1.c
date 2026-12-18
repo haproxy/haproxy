@@ -5663,7 +5663,12 @@ static size_t h1_done_ff(struct stconn *sc)
 		sd->iobuf.offset = 0;
 		sd->iobuf.data = 0;
 
-		if (sd->iobuf.flags & IOBUF_FL_EOI)
+		/* Don't delay the send if the end of the message was reached or
+		 * if a content-length was set and all the payload is now in the
+		 * output buffer: nothing more will be sent for this message.
+		 */
+		if ((sd->iobuf.flags & IOBUF_FL_EOI) ||
+		    ((h1m->flags & H1_MF_CLEN) && h1m->curr_len == total))
 			h1c->flags &= ~H1C_F_CO_MSG_MORE;
 
 		/* Perform a synchronous send but in all cases, consider
