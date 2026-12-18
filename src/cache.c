@@ -1926,8 +1926,13 @@ enum act_return http_action_store_cache(struct act_rule *rule, struct proxy *px,
 				break;
 		}
 
-		/* Do not cache objects if the headers are too big. */
-		if (hdrs_len > htx->size - global.tune.maxrewrite)
+		/* Do not cache objects if the headers are too big. The response
+		 * may be stored in a large buffer, but the headers are copied
+		 * in the trash and the cached object is served in a regular
+		 * buffer. So the limit must be computed from a regular buffer
+		 * size and not the HTX message size.
+		 */
+		if (hdrs_len > global.tune.bufsize - sizeof(struct htx) - global.tune.maxrewrite)
 			goto out;
 	}
 
