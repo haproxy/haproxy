@@ -1191,11 +1191,14 @@ void pool_destroy_all()
 /* carefully inspects an item upon fatal error and emit diagnostics.
  * If ofs < 0, no hint is provided regarding the content location. However if
  * ofs >= 0, then we also try to inspect around that place where corruption
- * was detected.
+ * was detected. If the caller is NULL, this function's caller will be used.
  */
 void pool_inspect_item(const char *msg, const struct pool_head *pool, const void *item, const void *caller, ssize_t ofs)
 {
 	const struct pool_head *the_pool = NULL;
+
+	if (!caller)
+		caller = __builtin_return_address(0);
 
 	chunk_printf(&trash,
 		     "FATAL: pool inconsistency detected in thread %d: %s.\n"
