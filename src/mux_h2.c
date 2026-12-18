@@ -7228,6 +7228,13 @@ static size_t h2s_snd_fhdrs(struct h2s *h2s, struct htx *htx)
 	TRACE_LEAVE(H2_EV_TX_FRAME|H2_EV_TX_HDR, h2c->conn, h2s);
 	return ret;
  full:
+	if (!b_data(mbuf)) {
+		/* The frame doesn't fit in an empty buffer, so it will never
+		 * fit. It may happen when headers were added in a large buffer.
+		 */
+		TRACE_ERROR("headers too large to fit in an empty buffer", H2_EV_TX_FRAME|H2_EV_TX_HDR|H2_EV_H2S_ERR, h2c->conn, h2s);
+		goto fail;
+	}
 	if ((mbuf = br_tail_add(h2c->mbuf)) != NULL)
 		goto retry;
 	h2c->flags |= H2_CF_MUX_MFULL;
@@ -7697,6 +7704,13 @@ static size_t h2s_snd_bhdrs(struct h2s *h2s, struct htx *htx)
  end:
 	return ret;
  full:
+	if (!b_data(mbuf)) {
+		/* The frame doesn't fit in an empty buffer, so it will never
+		 * fit. It may happen when headers were added in a large buffer.
+		 */
+		TRACE_ERROR("headers too large to fit in an empty buffer", H2_EV_TX_FRAME|H2_EV_TX_HDR|H2_EV_H2S_ERR, h2c->conn, h2s);
+		goto fail;
+	}
 	if ((mbuf = br_tail_add(h2c->mbuf)) != NULL)
 		goto retry;
 	h2c->flags |= H2_CF_MUX_MFULL;
@@ -8284,6 +8298,13 @@ static size_t h2s_make_trailers(struct h2s *h2s, struct htx *htx)
 	TRACE_LEAVE(H2_EV_TX_FRAME|H2_EV_TX_HDR, h2c->conn, h2s);
 	return ret;
  full:
+	if (!b_data(mbuf)) {
+		/* The frame doesn't fit in an empty buffer, so it will never
+		 * fit. It may happen when headers were added in a large buffer.
+		 */
+		TRACE_ERROR("headers too large to fit in an empty buffer", H2_EV_TX_FRAME|H2_EV_TX_HDR|H2_EV_H2S_ERR, h2c->conn, h2s);
+		goto fail;
+	}
 	if ((mbuf = br_tail_add(h2c->mbuf)) != NULL)
 		goto retry;
 	h2c->flags |= H2_CF_MUX_MFULL;
