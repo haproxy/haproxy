@@ -29602,18 +29602,7 @@ cook([<name>]) : string (deprecated)
   well return an empty value if it is present. Use the "found" match to detect
   presence. Use the res.cook() variant for response cookies sent by the server.
 
-  ACL derivatives :
-    req.cook([<name>])     : exact string match
-    req.cook_beg([<name>]) : prefix match
-    req.cook_dir([<name>]) : subdir match
-    req.cook_dom([<name>]) : domain match
-    req.cook_end([<name>]) : suffix match
-    req.cook_len([<name>]) : length match
-    req.cook_reg([<name>]) : regex match
-    req.cook_sub([<name>]) : substring match
-
-  Note: ACL derivatives must not be used followed by a converter or in ACLs
-        with a "-m" pattern matching method.
+  ACL derivatives are not supported, instead use "-m" pattern matching method.
 
 req.cook_cnt([<name>]) : integer
 cook_cnt([<name>]) : integer (deprecated)
@@ -29851,7 +29840,7 @@ scook([<name>]) : string (deprecated)
   It may be used in tcp-check based expect rules.
 
   ACL derivatives :
-    res.scook([<name>] : exact string match
+    res.cook([<name>] : exact string match
 
 res.cook_cnt([<name>]) : integer
 scook_cnt([<name>]) : integer (deprecated)
@@ -29908,18 +29897,7 @@ shdr([<name>[,<occ>]]) : string (deprecated)
 
   It may be used in tcp-check based expect rules.
 
-  ACL derivatives :
-    res.hdr([<name>[,<occ>]])     : exact string match
-    res.hdr_beg([<name>[,<occ>]]) : prefix match
-    res.hdr_dir([<name>[,<occ>]]) : subdir match
-    res.hdr_dom([<name>[,<occ>]]) : domain match
-    res.hdr_end([<name>[,<occ>]]) : suffix match
-    res.hdr_len([<name>[,<occ>]]) : length match
-    res.hdr_reg([<name>[,<occ>]]) : regex match
-    res.hdr_sub([<name>[,<occ>]]) : substring match
-
-  Note: ACL derivatives must not be used followed by a converter or in ACLs
-        with a "-m" pattern matching method.
+  ACL derivatives are not supported, instead use "-m" pattern matching method.
 
 res.hdr_cnt([<name>]) : integer
 shdr_cnt([<name>]) : integer (deprecated)
