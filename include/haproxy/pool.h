@@ -333,8 +333,8 @@ static inline void *pool_get_from_cache(struct pool_head *pool, const void *call
 	}
 
 	BUG_ON(&item->by_pool == &ph->list);
-	LIST_DELETE(&item->by_pool);
-	LIST_DELETE(&item->by_lru);
+	LIST_CHECK_DELETE(&item->by_pool);
+	LIST_CHECK_DELETE(&item->by_lru);
 
 	/* keep track of where the element was allocated from */
 	POOL_DEBUG_SET_MARK(pool, item);

@@ -696,8 +696,8 @@ static void pool_evict_last_items(struct pool_head *pool, struct pool_cache_head
 		BUG_ON(&item->by_pool == &ph->list);
 		if (unlikely(pool_debugging & (POOL_DBG_INTEGRITY|POOL_DBG_BACKUP)))
 			pool_check_pattern(ph, pool, item, caller);
-		LIST_DELETE(&item->by_pool);
-		LIST_DELETE(&item->by_lru);
+		LIST_CHECK_DELETE(&item->by_pool);
+		LIST_CHECK_DELETE(&item->by_lru);
 
 		bucket = pool_pbucket(item);
 		used = _HA_ATOMIC_SUB_FETCH(&pool->buckets[bucket].used, 1);
