@@ -30,7 +30,12 @@ size_t qcs_http_rcv_buf(struct qcs *qcs, struct buffer *buf, size_t count,
 	ret = qcs_htx->data;
 
 	cs_htx = htx_from_buf(buf);
-	if (htx_is_empty_noerr(cs_htx) && htx_used_space(qcs_htx) <= count) {
+	/* Swap the buffers only if they have the same size. <buf> may be a
+	 * small or a large buffer and the whole HTX image must never be raw
+	 * copied into it.
+	 */
+	if (htx_is_empty_noerr(cs_htx) && b_size(buf) == b_size(&qcs->rx.app_buf) &&
+	    htx_used_space(qcs_htx) <= count) {
 		/* EOM will be copied to cs_htx via b_xfer(). */
 		if (htx_msg_ended(qcs_htx) && !(qcs->flags & QC_SF_EOI_SUSPENDED)) {
 			*fin = 1;

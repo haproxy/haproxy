@@ -8419,9 +8419,13 @@ static size_t h2_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 	ret += h2s_htx->data;
 	buf_htx = htx_from_buf(buf);
 
-	/* <buf> is empty and the message is small enough, swap the
-	 * buffers. */
-	if (htx_is_empty_noerr(buf_htx) && htx_used_space(h2s_htx) <= count) {
+	/* <buf> is empty, has the same size than <rxbuf> and the message is
+	 * small enough, swap the buffers. The size check is mandatory because
+	 * the whole HTX image is transferred: <buf> may be a small or a large
+	 * buffer and the swap must never be replaced by a raw copy.
+	 */
+	if (htx_is_empty_noerr(buf_htx) && b_size(buf) == b_size(rxbuf) &&
+	    htx_used_space(h2s_htx) <= count) {
 		count -= h2s_htx->data;
 		htx_to_buf(buf_htx, buf);
 		htx_to_buf(h2s_htx, rxbuf);
