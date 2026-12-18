@@ -59,7 +59,8 @@ def parse_frames(pt):
             off, i = read_varint(pt, i); ln, i = read_varint(pt, i)
             out.append((t, (off, pt[i:i + ln]))); i += ln; continue
         if t == 0x07:
-            ln, i = read_varint(pt, i); i += ln; out.append((t, None)); continue
+            ln, i = read_varint(pt, i)
+            out.append((t, pt[i:i + ln])); i += ln; continue
         if 0x08 <= t <= 0x0f:
             sid, i = read_varint(pt, i); off = 0
             if t & 4: off, i = read_varint(pt, i)

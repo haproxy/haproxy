@@ -1,0 +1,60 @@
+varnishtest "QUIC: do not create the frontend MUX before session accept"
+
+#REGTEST_TYPE=bug
+#REGTEST_EXTRA=qclient
+
+feature ignore_unknown_macro
+feature cmd "python3 --version"
+feature cmd "python3 -c 'import cryptography'"
+
+# 0-RTT and the listener socket mode are needed to queue the connection for
+# accept before the CONNECTION_CLOSE is parsed. The bug was not reproduced
+# with a single thread or with per-connection sockets.
+feature cmd "$HAPROXY_PROGRAM -cc 'feature(QUIC) && feature(THREAD) && !feature(QUIC_OPENSSL_COMPAT) && !feature(OPENSSL_WOLFSSL)'"
+
+# An error notified between quic_sock_accept_conn() and session_accept_fd()
+# used to call conn_create_mux(). The frontend connection has no session
+# yet, so conn_complete_session() dereferenced conn->owner == NULL.
+#
+# The client first obtains a NEW_TOKEN and a session ticket, then resumes
+# with early_data and sends a CONNECTION_CLOSE in an Initial packet. With
+# several threads, the connection may be queued for accept on another
+# thread when the close is parsed.
+#
+# This is a stress reproducer: it relies on the accept queue not having run
+# yet. A successful run does not prove that the bug is absent.
+
+haproxy h1 -conf {
+    global
+        thread-groups 1
+        nbthread 2
+        tune.listener.multi-queue fair
+        tune.quic.fe.sock-per-conn force-off
+
+    defaults
+        mode http
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe
+        bind "quic+fd@${fe}" ssl crt ${testdir}/certs/common.pem alpn h3 allow-0rtt
+        http-request return status 200 content-type text/plain string "ok"
+} -start
+
+process p1 "python3 ${testdir}/qc_err_accept.py --addr ${h1_fe_addr} --port ${h1_fe_port} --attempts ${QUIC_ERR_ACCEPT_ATTEMPTS-500}" -start
+process p1 -expect-text 0 0 "READY"
+process p1 -expect-text 0 0 "PREPARED"
+process p1 -expect-text 0 0 "RESULT"
+process p1 -wait
+
+# A crash makes haproxy h1 -wait fail with the fatal signal.
+haproxy h1 -wait
+
+shell {
+    if ! grep -q "RESULT OK" "${p1_out}"; then
+        echo "--- p1 stdout ---"; cat "${p1_out}"
+        echo "--- p1 stderr ---"; cat "${p1_err}"
+        exit 1
+    fi
+}
