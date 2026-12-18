@@ -8920,6 +8920,8 @@ static size_t h2_done_ff(struct stconn *sc)
 	mbuf = sd->iobuf.buf;
 	if (!mbuf)
 		goto end;
+
+	b_check(mbuf);
 	head = b_peek(mbuf, b_data(mbuf) - sd->iobuf.data);
 
 	if (sd->iobuf.flags & IOBUF_FL_EOI) {

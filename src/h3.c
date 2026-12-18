@@ -3621,6 +3621,8 @@ static size_t h3_done_ff(struct qcs *qcs)
 
 	h3_debug_printf(stderr, "%s\n", __func__);
 
+	b_check(qcs->sd->iobuf.buf);
+
 	if (qcs->sd->iobuf.data) {
 		TRACE_DATA("encoding DATA frame (fast forward)",
 		           H3_EV_TX_FRAME|H3_EV_TX_DATA, qcs->qcc->conn, qcs);

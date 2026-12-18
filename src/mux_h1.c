@@ -5627,6 +5627,8 @@ static size_t h1_done_ff(struct stconn *sc)
 
 	TRACE_ENTER(H1_EV_STRM_SEND, h1c->conn, h1s);
 
+	b_check(sd->iobuf.buf);
+
 #if defined(USE_LINUX_SPLICE)
 	if (sd->iobuf.pipe) {
 		total = h1c->conn->xprt->snd_pipe(h1c->conn, h1c->conn->xprt_ctx, sd->iobuf.pipe, sd->iobuf.pipe->data);

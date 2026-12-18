@@ -406,6 +406,7 @@ static size_t hq_interop_nego_ff(struct qcs *qcs, size_t count)
 static size_t hq_interop_done_ff(struct qcs *qcs)
 {
 	/* No header required for HTTP/0.9. */
+	b_check(qcs->sd->iobuf.buf);
 	return qcs->sd->iobuf.data;
 }
 
