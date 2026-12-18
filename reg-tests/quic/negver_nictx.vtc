@@ -1,0 +1,66 @@
+varnishtest "QUIC: no NULL Initial TLS context for a negotiated version"
+
+#REGTEST_TYPE=bug
+#REGTEST_EXTRA=qclient
+
+feature ignore_unknown_macro
+feature cmd "python3 --version"
+feature cmd "python3 -c 'import cryptography'"
+feature cmd "$HAPROXY_PROGRAM -cc 'feature(QUIC) && !feature(OPENSSL_WOLFSSL)'"
+
+# Before the fix, quic_transport_params_store() recorded the version
+# advertised by the client in qc->negotiated_version, then killed the
+# connection when the initial_source_connection_id transport parameter did
+# not match the client SCID, before qc_conn_finalize() had allocated
+# qc->nictx.  An Initial packet with the negotiated version then made
+# qc_select_tls_ctx() return the NULL qc->nictx, dereferenced by
+# qc_do_rm_hp().
+#
+# The client creates the connection with the original version first, then
+# completes the ClientHello and floods Initial packets with the negotiated
+# version and the same ODCID/source address.  This is a stress reproducer:
+# the v2 packet must be processed after the version was recorded and the
+# connection killed, but before the idle timer releases the connection.  It
+# may therefore not fail on every run against a vulnerable build.
+
+haproxy h1 -conf {
+    global
+        .if feature(QUIC_OPENSSL_COMPAT)
+            limited-quic
+        .endif
+        .if feature(THREAD)
+            # A datagram must be readable by a thread other than the
+            # connection owner while the owner runs the TLS callback.
+            thread-groups 1
+            nbthread 2
+        .endif
+
+    defaults
+        mode http
+        timeout connect "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout client  "${HAPROXY_TEST_TIMEOUT-5s}"
+        timeout server  "${HAPROXY_TEST_TIMEOUT-5s}"
+
+    frontend fe
+        bind "quic+fd@${fe}" ssl crt ${testdir}/certs/common.pem alpn h3
+        http-request return status 200 content-type text/plain string "ok"
+} -start
+
+process p1 "python3 ${testdir}/negver_nictx.py --addr ${h1_fe_addr} --port ${h1_fe_port} --duration ${QUIC_NEGVER_DURATION-5} --workers ${QUIC_NEGVER_WORKERS-4} --flood ${QUIC_NEGVER_FLOOD-0.005}" -start
+process p1 -expect-text 0 0 "READY"
+process p1 -expect-text 0 0 "RESULT"
+process p1 -wait
+
+# Stop haproxy and check its exit status. A crash makes vtc_wait4 fail
+# with the fatal signal, without depending on any CLI output.
+haproxy h1 -wait
+
+# Surface the driver's own message when it did not succeed, instead of
+# leaving only a bare exit status behind.
+shell {
+    if ! grep -q "RESULT OK" "${p1_out}"; then
+        echo "--- p1 stdout ---"; cat "${p1_out}"
+        echo "--- p1 stderr ---"; cat "${p1_err}"
+        exit 1
+    fi
+}
