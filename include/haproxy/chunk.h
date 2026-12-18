@@ -93,6 +93,18 @@ static inline void chunk_initstr(struct buffer *chk, const char *str)
 	chk->size = 0;			/* mark it read-only */
 }
 
+/* Returns the usable size of the chunks allocated from the trash pool <pool>
+ * (one of pool_head_trash, pool_head_large_trash or pool_head_small_trash),
+ * i.e. the pool's object size minus the struct buffer header placed in front
+ * of the area. This is the size that must be compared to buffer sizes (which
+ * are equal to global.tune.bufsize*). 0 is returned if <pool> is not
+ * configured.
+ */
+static forceinline size_t trash_pool_chunk_size(const struct pool_head *pool)
+{
+	return (pool ? pool->size - sizeof(struct buffer) : 0);
+}
+
 /*
  * Allocate a trash chunk from the reentrant pool. The buffer starts at the
  * end of the chunk. This chunk must be freed using free_trash_chunk(). This
@@ -166,9 +178,9 @@ static forceinline struct buffer *alloc_small_trash_chunk(void)
  */
 static forceinline struct buffer *alloc_trash_chunk_sz(size_t size)
 {
-	if (size <= pool_head_trash->size)
+	if (size <= trash_pool_chunk_size(pool_head_trash))
 		return alloc_trash_chunk();
-	else if (pool_head_large_trash && size <= pool_head_large_trash->size)
+	else if (size <= trash_pool_chunk_size(pool_head_large_trash))
 		return alloc_large_trash_chunk();
 	else
 		return NULL;
@@ -181,9 +193,11 @@ static forceinline struct buffer *alloc_trash_chunk_sz(size_t size)
  */
 static forceinline struct buffer *alloc_best_trash_chunk(const struct buffer *buf, size_t size)
 {
-	if (pool_head_large_trash && (buf->size == pool_head_large_trash->size || buf->data >  pool_head_trash->size))
+	size_t large_sz = trash_pool_chunk_size(pool_head_large_trash);
+
+	if (large_sz && (buf->size == large_sz || buf->data > trash_pool_chunk_size(pool_head_trash)))
 		return alloc_trash_chunk_sz(size);
-	else if (size <= pool_head_trash->size)
+	else if (size <= trash_pool_chunk_size(pool_head_trash))
 		return alloc_trash_chunk();
 	else
 		return NULL;
@@ -194,9 +208,9 @@ static forceinline struct buffer *alloc_best_trash_chunk(const struct buffer *bu
  */
 static forceinline void free_trash_chunk(struct buffer *chunk)
 {
-	if (pool_head_small_trash && chunk && chunk->size == pool_head_small_trash->size - sizeof(struct buffer))
+	if (pool_head_small_trash && chunk && chunk->size == trash_pool_chunk_size(pool_head_small_trash))
 		pool_free(pool_head_small_trash, chunk);
-	else if (pool_head_large_trash && chunk && chunk->size == pool_head_large_trash->size - sizeof(struct buffer))
+	else if (pool_head_large_trash && chunk && chunk->size == trash_pool_chunk_size(pool_head_large_trash))
 		pool_free(pool_head_large_trash, chunk);
 	else
 		pool_free(pool_head_trash, chunk);
