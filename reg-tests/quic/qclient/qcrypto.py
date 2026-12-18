@@ -48,8 +48,15 @@ def read_varint(b, i):
     return v, i + l
 
 def protect_long(keys, ptype, dcid, scid, pn, payload, token=b"", pn_len=4, version=1):
-    """ptype: 0 Initial, 2 Handshake. Returns protected packet bytes."""
-    first = 0xC0 | (ptype << 4) | (pn_len - 1)
+    """ptype: 0 Initial, 2 Handshake. Returns protected packet bytes.
+
+    <version> selects the long header type encoding: QUIC v2 renumbers it
+    (RFC 9369 3.2), Initial is 1 and Handshake is 3.
+    """
+    wire_type = ptype
+    if version == 0x6b3343cf:
+        wire_type = {0: 1, 1: 0, 2: 3, 3: 2}[ptype]
+    first = 0xC0 | (wire_type << 4) | (pn_len - 1)
     hdr = bytes([first]) + struct.pack(">I", version) + bytes([len(dcid)]) + dcid + bytes([len(scid)]) + scid
     if ptype == 0: hdr += varint(len(token)) + token
     length = pn_len + len(payload) + 16
