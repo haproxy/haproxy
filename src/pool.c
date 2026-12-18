@@ -1193,7 +1193,7 @@ void pool_destroy_all()
  * ofs >= 0, then we also try to inspect around that place where corruption
  * was detected.
  */
-void pool_inspect_item(const char *msg, struct pool_head *pool, const void *item, const void *caller, ssize_t ofs)
+void pool_inspect_item(const char *msg, const struct pool_head *pool, const void *item, const void *caller, ssize_t ofs)
 {
 	const struct pool_head *the_pool = NULL;
 

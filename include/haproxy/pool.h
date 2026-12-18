@@ -191,7 +191,7 @@ void *pool_destroy(struct pool_head *pool);
 void pool_destroy_all(void);
 void *__pool_alloc(struct pool_head *pool, unsigned int flags);
 void __pool_free(struct pool_head *pool, void *ptr);
-void pool_inspect_item(const char *msg, struct pool_head *pool, const void *item, const void *caller, ssize_t ofs);
+void pool_inspect_item(const char *msg, const struct pool_head *pool, const void *item, const void *caller, ssize_t ofs);
 
 #define create_pool(name, size, flags) \
 	create_pool_with_loc(name, size, 0, flags, __FILE__, __LINE__)
