@@ -437,6 +437,10 @@ int http_process_req_common(struct stream *s, struct channel *req, int an_bit, s
 		verdict = http_req_get_intercept_rule(px, def_rules, rules, s);
 
  rule_verdict:
+	/* The rules may have changed the request buffer (e.g. "wait-for-body"
+	 * with "use-large-buffer" option), so the HTX message must be refreshed.
+	 */
+	htx = htxbuf(&req->buf);
 
 	switch (verdict) {
 		case HTTP_RULE_RES_YIELD: /* some data miss, call the function later. */
@@ -1890,6 +1894,12 @@ int http_process_res_common(struct stream *s, struct channel *rep, int an_bit, s
 			rules = &cur_proxy->http_res_rules;
 
 			ret = http_res_get_intercept_rule(cur_proxy, def_rules, rules, s, 0);
+
+			/* The rules may have changed the response buffer
+			 * (e.g. "wait-for-body" with "use-large-buffer"
+			 * option), so the HTX message must be refreshed.
+			 */
+			htx = htxbuf(&rep->buf);
 
 			switch (ret) {
 			case HTTP_RULE_RES_YIELD: /* some data miss, call the function later. */
