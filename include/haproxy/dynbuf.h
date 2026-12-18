@@ -91,6 +91,29 @@ static inline int b_is_small(struct buffer *buf)
 	return b_is_small_sz(b_size(buf));
 }
 
+/* Runs a consistency check on the buffer, crashes if corrupted. It's reasonably
+ * fast but not 100% free so let's only use it after processing whole buffers.
+ */
+static inline void b_check(const struct buffer *b)
+{
+	const struct pool_head *pool;
+
+	if (!b->size)
+		return;
+
+	BUG_ON(b->data > b->size);
+	BUG_ON(b->head >= b->size);
+
+	pool = pool_head_buffer;
+	if (b->size != pool->size &&
+	    (!(pool == pool_head_small_buffer) || b->size != pool->size) &&
+	    (!(pool == pool_head_large_buffer) || b->size != pool->size))
+		ABORT_NOW("buffer size matches no known size");
+
+	/* let's run the enabled pool checks on the item */
+	POOL_DEBUG_CHECK_MARK(pool, b->area, NULL);
+}
+
 /**************************************************/
 /* Functions below are used for buffer allocation */
 /**************************************************/
