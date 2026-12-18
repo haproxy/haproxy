@@ -244,7 +244,8 @@ void b_slow_realign(struct buffer *b, char *swap, size_t output)
  * setting its new head at <ofs>. Depending of the <ofs> value, the resulting
  * buffer may also wrap. A temporary swap area at least as large as b->size must
  * be provided in <swap>. It's up to the caller to ensure <ofs> is not larger
- * than b->size.
+ * than b->size. An offset equal to b->size designates the wrapped origin and
+ * is normalized to zero so that ->head always remains within [0, b->size-1].
  */
 void b_slow_realign_ofs(struct buffer *b, char *swap, size_t ofs)
 {
@@ -253,6 +254,9 @@ void b_slow_realign_ofs(struct buffer *b, char *swap, size_t ofs)
 
 	BUG_ON_HOT(b->data > b->size);
 	BUG_ON_HOT(ofs > b->size);
+
+	if (ofs == b->size)
+		ofs = 0;
 
 	if (__b_tail_ofs(b) >= b_size(b)) {
 		block2 = b_tail_ofs(b);
