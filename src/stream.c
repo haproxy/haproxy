@@ -2617,7 +2617,8 @@ struct task *process_stream(struct task *t, void *context, unsigned int state)
 						break;
 				}
 				else {
-					if (b_size(&req->buf) == global.tune.bufsize_small ||
+					if (!global.tune.bufsize_small ||
+					    b_size(&req->buf) == global.tune.bufsize_small ||
 					    b_data(&req->buf) > global.tune.bufsize_small)
 						break;
 					if (!b_alloc_small(&sbuf))
