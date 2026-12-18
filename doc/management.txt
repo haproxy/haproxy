@@ -450,6 +450,10 @@ list of options is :
   -dc : enable CPU affinity debugging. The list of selected and evicted CPUs as
     well as their topology will be reported before starting.
 
+  -dd : enables dumpable mode (disables chroot and enables core dumps). This is
+   the equivalent of the "set-dumpable on" global directive. This is mostly for
+   haproxy developers.
+
   -de : disable the use of the "epoll" poller. It is equivalent to the "global"
     section's keyword "noepoll". It is mostly useful when suspecting a bug
     related to this poller. On systems supporting epoll, the fallback will

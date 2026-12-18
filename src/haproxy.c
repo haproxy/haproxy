@@ -747,7 +747,7 @@ static void usage(char *name)
 		"        [ -p <pidfile> ] [ -m <max megs> ] [ -C <dir> ] [-- <cfgfile>*]\n"
 		"        -v displays version ; -vv shows known build options.\n"
 		"        -vq/-vqs/-vqb only displays version, short version, branch.\n"
-		"        -d enters debug mode ; -db only disables background mode.\n"
+		"        -d sets debug mode ; -dd dumpable mode ; -db disables background mode.\n"
 		"        -dM[<byte>,help,...] debug memory (default: poison with <byte>/0x50)\n"
 #if defined(USE_TRACE)
 		"        -dt activate traces on stderr; see '-dt help'\n"
@@ -1599,6 +1599,8 @@ void haproxy_init_args(int argc, char **argv)
 				global.ssl_server_verify = SSL_SERVER_VERIFY_NONE;
 			else if (*flag == 'd' && flag[1] == 'Z')
 				global.tune.no_zero_copy_fwd |= NO_ZERO_COPY_FWD;
+			else if (*flag == 'd' && flag[1] == 'd')
+				global.tune.options |= GTUNE_SET_DUMPABLE;
 			else if (*flag == 'V')
 				arg_mode |= MODE_VERBOSE;
 			else if (*flag == 'd' && flag[1] == 'C') {
