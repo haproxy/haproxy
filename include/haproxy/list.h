@@ -92,6 +92,11 @@
 	__ret;                                          \
 })
 
+/* checks the list's consistency or crashes */
+#define LIST_CHECK(el) ({ typeof(el) _el = (el);  BUG_ON(_el->n->p != _el || _el->p->n != _el); _el; })
+#define LIST_CHECK_DELETE(el)   ({ LIST_DELETE(LIST_CHECK(el)); })
+#define LIST_CHECK_DEL_INIT(el) ({ LIST_DEL_INIT(LIST_CHECK(el)); })
+
 /* returns a pointer of type <pt> to a structure containing a list head called
  * <el> at address <lh>. Note that <lh> can be the result of a function or macro
  * since it's used only once.
