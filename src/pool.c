@@ -21,6 +21,7 @@
 #include <haproxy/channel.h>
 #include <haproxy/cli.h>
 #include <haproxy/clock.h>
+#include <haproxy/debug.h>
 #include <haproxy/errors.h>
 #include <haproxy/global.h>
 #include <haproxy/list.h>
@@ -1305,6 +1306,7 @@ void pool_inspect_item(const char *msg, struct pool_head *pool, const void *item
 	}
 
 	chunk_appendf(&trash, "\n");
+	ha_dump_backtrace(&trash, "", 4);
 	DISGUISE(write(2, trash.area, trash.data));
 }
 
