@@ -75,9 +75,9 @@
 /* removes an element from a list and returns it */
 #if defined(DEBUG_LIST)
 /* purposely corrupt the detached element to detect use-after-delete */
-#define LIST_DELETE(el) ({ typeof(el) __ret = (el); (el)->n->p = (el)->p; (el)->p->n = (el)->n; *(__ret) = (struct list)ILH; (__ret);})
+#define LIST_DELETE(el) ({ typeof(el) __ret = (el); __ret->n->p = __ret->p; __ret->p->n = __ret->n; *(__ret) = (struct list)ILH; (__ret);})
 #else
-#define LIST_DELETE(el) ({ typeof(el) __ret = (el); (el)->n->p = (el)->p; (el)->p->n = (el)->n; (__ret); })
+#define LIST_DELETE(el) ({ typeof(el) __ret = (el); __ret->n->p = __ret->p; __ret->p->n = __ret->n; (__ret); })
 #endif
 
 /* removes an element from a list, initializes it and returns it.
