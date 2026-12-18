@@ -412,6 +412,7 @@ size_t b_ncat(struct buffer *dst, const struct buffer *src, size_t count)
 
 /* Moves <len> bytes from absolute position <src> of buffer <b> by <shift>
  * bytes, while supporting wrapping of both the source and the destination.
+ * As a convenience for callers, src may point to the wrapping position.
  * The position is relative to the buffer's origin and may overlap with the
  * target position. The <shift>'s absolute value plus the <len> being moved
  * must be lower than or equal to the buffer's size. The main purpose is to
@@ -423,11 +424,15 @@ void b_move(const struct buffer *b, size_t src, size_t len, ssize_t shift)
 {
 	char  *orig = b_orig(b);
 	size_t size = b_size(b);
-	size_t dst  = src + size + shift;
+	size_t dst;
 	size_t cnt;
 
 	BUG_ON(len > size);
 
+	if (src == size)
+		src = 0;
+
+	dst = src + size + shift;
 	if (dst >= size)
 		dst -= size;
 
