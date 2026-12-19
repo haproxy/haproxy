@@ -1157,7 +1157,11 @@ int cli_parse_cmdline(struct appctx *appctx)
 				/* save the beginning of the current payload line */
 				if (!appctx->cli_ctx.payload_line)
 					appctx->cli_ctx.payload_line = b_tail(buf);
-				b_xfer(buf, &appctx->inbuf, b_data(&appctx->inbuf));
+				/* always force a copy since the payload buffer comes
+				 * from malloc/realloc, it must not be swapped with a
+				 * buffer.
+				 */
+				b_force_xfer(buf, &appctx->inbuf, b_data(&appctx->inbuf));
 				applet_fl_clr(appctx, APPCTX_FL_INBLK_FULL);
 			}
 			break;
