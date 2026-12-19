@@ -7394,6 +7394,10 @@ static size_t h2s_snd_bhdrs(struct h2s *h2s, struct htx *htx)
 		struct server *srv = objt_server(h2c->conn->target);
 
 		if (srv) {
+			if (unlikely(hdr >= sizeof(list)/sizeof(list[0]) - 1)) {
+				TRACE_ERROR("too many headers", H2_EV_TX_FRAME|H2_EV_TX_HDR|H2_EV_H2S_ERR, h2c->conn, h2s);
+				goto fail;
+			}
 			list[hdr].n = h2c->proxy->server_id_hdr_name;
 			list[hdr].v = ist(srv->id);
 			hdr++;
