@@ -332,8 +332,8 @@ static int alloc_trash_buffers_per_thread()
 static void free_trash_buffers_per_thread()
 {
 	ha_aligned_free(trash.area); chunk_drop(&trash);
-	ha_aligned_free(trash_buf2); trash_buf1 = NULL;
-	ha_aligned_free(trash_buf1); trash_buf2 = NULL;
+	ha_aligned_free(trash_buf2); trash_buf2 = NULL;
+	ha_aligned_free(trash_buf1); trash_buf1 = NULL;
 
 	ha_aligned_free(trash_large.area); chunk_drop(&trash_large);
 	ha_aligned_free(large_trash_buf2); large_trash_buf2 = NULL;
