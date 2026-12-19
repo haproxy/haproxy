@@ -851,7 +851,7 @@ int huff_dec(const uint8_t *huff, int hlen, char *out, int olen)
 		if (bleft > 7)
 			return -1;
 
-		if ((code & -(1 << (32 - bleft))) != (uint32_t)-(1 << (32 - bleft)))
+		if ((code & -(1U << (32 - bleft))) != -(1U << (32 - bleft)))
 			return -1;
 	}
 
