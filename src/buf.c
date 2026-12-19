@@ -48,10 +48,12 @@ size_t b_getblk_ofs(const struct buffer *buf, char *blk, size_t len, size_t offs
 /* b_getblk() : gets one full block of data at once from a buffer, starting
  * from offset <offset> after the buffer's head, and limited to no more than
  * <len> bytes. The caller is responsible for ensuring that neither <offset>
- * nor <offset>+<len> exceed the total number of bytes available in the buffer.
+ * nor <offset>+<len> exceed the total number of bytes available in the buffer:
+ * violating this precondition fires the BUG_ON()s below under DEBUG_STRICT.
  * Return values :
  *   >0 : number of bytes read, equal to requested size.
- *   =0 : not enough data available. <blk> is left undefined.
+ *   =0 : not enough data available (<blk> is left undefined); only reachable
+ *        when the BUG_ON()s are compiled out.
  * The buffer is left unaffected.
  */
 size_t b_getblk(const struct buffer *buf, char *blk, size_t len, size_t offset)
