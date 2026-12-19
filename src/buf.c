@@ -700,12 +700,13 @@ void bl_deinit(struct bl_elem *head)
 		 * are reachable from the free list.
 		 */
 		({
-			uint32_t elem = 0, free = 1;
+			uint32_t elem = 0, free = 0;
 			if (head->next && !head->buf.data && !head->buf.head) {
 				do {
 					free++;
 					elem = head[elem].next ? head[elem].next : elem + 1;
-				} while (elem != ~0 && elem != head->buf.size);
+				} while (free <= head->buf.size &&
+				         elem != ~0 && elem != head->buf.size);
 			}
 			free != head->buf.size;
 		}), "bl_deinit() of a non-completely released list");
