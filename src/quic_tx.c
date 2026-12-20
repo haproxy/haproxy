@@ -2533,6 +2533,106 @@ int quic_tx_unittest(int argc, char **argv)
 }
 REGISTER_UNITTEST("quic_tx", quic_tx_unittest);
 
+/* Check that the frames built for an Initial packet stay queued when no
+ * datagram is committed.
+ *
+ * A frame built into a packet is only retransmitted through the packets
+ * registered in tx.pkts by qc_send_ppkts(). When the congestion window room
+ * does not allow to reach the minimal datagram size, nothing may be stored,
+ * so the frames must remain in qel->send_frms for a later attempt.
+ */
+static int quic_tx_initial_cwnd_no_store_unittest(int argc, char **argv)
+{
+	struct quic_conn qc = { };
+	struct quic_cc_path path = { .mtu = QUIC_INITIAL_IPV4_MTU };
+	struct quic_enc_level iel = { }, hel = { };
+	struct quic_pktns ipktns = { .tx.pkts = EB_ROOT_UNIQUE };
+	struct quic_pktns hpktns = { .tx.pkts = EB_ROOT_UNIQUE };
+	struct list qels = LIST_HEAD_INIT(qels);
+	struct list frms = LIST_HEAD_INIT(frms);
+	struct list hel_frms = LIST_HEAD_INIT(hel_frms);
+	struct quic_frame frm;
+	struct quic_frame *cf;
+	struct quic_crypto_buf crypto_buf = { .sz = sizeof crypto_buf.data };
+	struct quic_crypto_buf *crypto_bufs[1] = { &crypto_buf };
+	unsigned char area[QUIC_INITIAL_IPV4_MTU];
+	struct buffer buf;
+	int ret, nb_frms = 0;
+
+	/* Minimal quic_conn init, as a client to disable the anti-amplification
+	 * limit.
+	 */
+	qc.flags = QUIC_FL_CONN_IS_BACK;
+	qc.dcid.len = 8;
+	qc.scid.len = 8;
+	qc.path = &path;
+	qc.original_version = quic_version_1;
+	qc.iel = &iel;
+	qc.hel = &hel;
+
+	/* Congestion window room such that after the packet headers (24 bytes),
+	 * the packet length (1 byte), the packet number (1 byte) and the AEAD
+	 * tag (16 bytes), 19 bytes remain for frames: less than the 102-byte
+	 * CRYPTO frame, which is split and left partially queued.
+	 */
+	path.cwnd = 2 * QUIC_INITIAL_IPV4_MTU;
+	path.prep_in_flight = path.cwnd - 60;
+
+	/* TX keys, required to encrypt the packet. */
+	if (!quic_initial_tls_ctx_init(&iel.tls_ctx))
+		return 1;
+
+	if (!quic_tls_tx_ctx_init(&iel.tls_ctx.tx.ctx, iel.tls_ctx.tx.aead,
+	                          iel.tls_ctx.tx.key) ||
+	    !quic_tls_enc_hp_ctx_init(&iel.tls_ctx.tx.hp_ctx, iel.tls_ctx.tx.hp,
+	                              iel.tls_ctx.tx.hp_key))
+		return 1;
+
+	iel.pktns = &ipktns;
+	iel.send_frms = &frms;
+	iel.tx.crypto.bufs = crypto_bufs;
+	iel.tx.crypto.nb_buf = 1;
+	/* Handshake encryption level, so that the Initial padding is deferred
+	 * to the next packet of the datagram.
+	 */
+	hel.pktns = &hpktns;
+	hel.send_frms = &hel_frms;
+
+	frm.type = QUIC_FT_CRYPTO;
+	frm.crypto.qel = &iel;
+	frm.crypto.offset_node.key = 0;
+	frm.crypto.len = 100;
+	LIST_APPEND(&frms, &frm.list);
+
+	LIST_APPEND(&qels, &iel.el_send);
+	LIST_APPEND(&qels, &hel.el_send);
+
+	buf = b_make((char *)area, sizeof area, 0, 0);
+	ret = qc_prep_pkts(&qc, &buf, &qels, 0);
+
+	/* Nothing must be committed ... */
+	BUG_ON(b_data(&buf));
+	/* ... nor reported as prepared ... */
+	BUG_ON(ret != 0);
+	/* ... nor accounted as prepared bytes ... */
+	BUG_ON(qc.bytes.prep);
+	/* ... and the CRYPTO frame must still be queued, untouched: no fragment
+	 * may have been consumed by a discarded packet.
+	 */
+	list_for_each_entry(cf, &frms, list) {
+		nb_frms++;
+		BUG_ON(cf->crypto.offset_node.key || cf->crypto.len != 100);
+	}
+	BUG_ON(nb_frms != 1);
+
+	/* Release the keys and cipher contexts. */
+	quic_tls_ctx_secs_free(&iel.tls_ctx);
+
+	return 0;
+}
+REGISTER_UNITTEST("quic_tx_initial_cwnd_no_store",
+                  quic_tx_initial_cwnd_no_store_unittest);
+
 static int quic_stateless_reset_rate_init(void)
 {
 	/* every thread gets the same share: (rate + nbthread - 1) / nbthread,
