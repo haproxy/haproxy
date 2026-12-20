@@ -776,6 +776,20 @@ static int qc_prep_pkts(struct quic_conn *qc, struct buffer *buf,
 					break;
 				}
 
+				/* When not probing, qc_do_build_pkt() limits the
+				 * packet to the congestion window room. Initial
+				 * frames cut below the minimal datagram size would
+				 * leave a datagram that cannot be padded, since the
+				 * padding is only added to the last packet.
+				 */
+				if (!probe && !cc && !LIST_ISEMPTY(frms) &&
+				    quic_cc_path_prep_data(qc->path) + dglen <
+				    QUIC_INITIAL_PACKET_MINLEN) {
+					TRACE_PROTO("No more enough congestion window room to build an Initial packet",
+					            QUIC_EV_CONN_PHPKTS, qc);
+					break;
+				}
+
 				padding = 1;
 			}
 
