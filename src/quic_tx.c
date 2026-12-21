@@ -2541,7 +2541,7 @@ REGISTER_UNITTEST("quic_tx", quic_tx_unittest);
  * does not allow to reach the minimal datagram size, nothing may be stored,
  * so the frames must remain in qel->send_frms for a later attempt.
  */
-static int quic_tx_initial_cwnd_no_store_unittest(int argc, char **argv)
+static __maybe_unused int quic_tx_initial_cwnd_no_store_unittest(int argc, char **argv)
 {
 	struct quic_conn qc = { };
 	struct quic_cc_path path = { .mtu = QUIC_INITIAL_IPV4_MTU };
