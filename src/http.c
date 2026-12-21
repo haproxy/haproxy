@@ -931,7 +931,6 @@ char *http_find_hdr_value_end(char *s, const char *e)
 			break; // found a comma or a quote
 	}
 #endif
- restart:
 	for (; s < e; s++) {
 		if (qdpair)                    qdpair = 0;
 		else if (quoted) {
@@ -949,9 +948,8 @@ char *http_find_hdr_value_end(char *s, const char *e)
 		 * looking for a comma after it. This can only happen once,
 		 * restarting from last isolated quote.
 		 */
-		s = quoted + 1;
-		quoted = NULL;
-		goto restart;
+		for (s = quoted + 1;s < e && *s != ','; s++)
+			;
 	}
 	return s;
 }
