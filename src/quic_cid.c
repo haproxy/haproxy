@@ -73,6 +73,9 @@ static struct quic_cid quic_derive_cid(const struct quic_cid *orig,
 	uint64_t hash;
 	int i;
 
+	/* Too-short original CIDs must be rejected prior. */
+	BUG_ON(orig->len < QUIC_ODCID_MINLEN);
+
 	/* Prepare buffer for hash using original CID first. */
 	memcpy(pos, orig->data, orig->len);
 	idx += orig->len;
@@ -229,6 +232,11 @@ int quic_cid_derive_from_odcid(struct quic_connection_id *conn_id,
 
 	conn_id->cid.len = QUIC_HAP_CID_LEN;
 
+	if (unlikely(orig->len < QUIC_ODCID_MINLEN)) {
+		TRACE_ERROR("too short original DCID", QUIC_EV_CONN_TXPKT);
+		goto err;
+	}
+
 	TRACE_DEVEL("derive CID value from a client ODCID", QUIC_EV_CONN_TXPKT);
 	/* Derive the new CID value from original CID. */
 	conn_id->cid = quic_derive_cid(orig, addr);
@@ -359,7 +367,7 @@ int quic_get_cid_tid(const unsigned char *cid, size_t cid_len,
 	/* If CID not found, it may be an ODCID, thus not stored in global CID
 	 * tree. Derive it to its associated DCID value and reperform a lookup.
 	 */
-	if (cid_tid < 0) {
+	if (cid_tid < 0 && cid_len >= QUIC_ODCID_MINLEN) {
 		struct quic_cid orig, derive_cid;
 		struct quic_rx_packet pkt;
 
@@ -420,7 +428,9 @@ struct quic_conn *retrieve_qc_conn_from_cid(struct quic_rx_packet *pkt,
 	 * ODCID is reused by the client. Calculate the derived CID value to
 	 * retrieve it from the DCID tree.
 	 */
-	if (!node && (pkt->type == QUIC_PACKET_TYPE_INITIAL ||
+	if (!node &&
+	    pkt->dcid.len >= QUIC_ODCID_MINLEN &&
+	    (pkt->type == QUIC_PACKET_TYPE_INITIAL ||
 	     pkt->type == QUIC_PACKET_TYPE_0RTT)) {
 		const struct quic_cid derive_cid = quic_derive_cid(&pkt->dcid, saddr);
 
