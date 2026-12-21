@@ -288,7 +288,9 @@ static ssize_t h3_init_uni_stream(struct h3c *h3c, struct qcs *qcs,
 		 */
 		TRACE_STATE("abort reading on unknown uni stream type", H3_EV_H3S_NEW, qcs->qcc->conn, qcs);
 		qcc_abort_stream_read(qcs, H3_ERR_NO_ERROR);
-		goto err;
+		h3s->flags |= H3_SF_UNI_NO_H3;
+		h3s->type = H3S_T_UNKNOWN;
+		break;
 	}
 
 	h3s->flags |= H3_SF_UNI_INIT;
@@ -324,8 +326,12 @@ static ssize_t h3_parse_uni_stream_no_h3(struct qcs *qcs, struct buffer *b, int 
 		ret = qpack_decode_enc(b, fin, qcs);
 		break;
 	case H3S_T_UNKNOWN:
+		/* Unknown stream read must be aborted as per RFC 9114. */
+		BUG_ON(!(qcs->flags & QC_SF_READ_ABORTED) && !qcs_is_close_remote(qcs));
+		/* Drain content. */
+		ret = b_data(b);
+		break;
 	default:
-		/* Unknown stream should be flagged with QC_SF_READ_ABORTED. */
 		ABORT_NOW();
 	}
 
