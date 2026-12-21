@@ -23,10 +23,12 @@ barrier b1 cond 2 -cyclic
 #  - empty STDOUT record
 #  - END_REQUEST record (app status 0, FCGI_REQUEST_COMPLETE)
 server s1 -repeat 3 {
-	sendhex "01060001003E0000"
-	sendhex "5374617475733A203230300D0A436F6E74656E742D547970653A20746578742F706C61696E0D0A436F6E74656E742D4C656E6774683A20320D0A0D0A6F6B"
-	sendhex "0106000100000000"
-	sendhex "01030001000800000000000000000000"
+	# Send the whole response at once. If the content-bearing STDOUT record
+	# is sent separately, HAProxy may process its Content-Length: 2 response
+	# and close the connection before vtest writes the empty STDOUT and
+	# END_REQUEST records, making the latter write randomly fail with
+	# ECONNRESET.
+	sendhex "01060001003E00005374617475733A203230300D0A436F6E74656E742D547970653A20746578742F706C61696E0D0A436F6E74656E742D4C656E6774683A20320D0A0D0A6F6B010600010000000001030001000800000000000000000000"
 	barrier b1 sync
 } -start
 
