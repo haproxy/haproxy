@@ -498,7 +498,8 @@ static inline size_t b_getblk_nc(const struct buffer *buf, const char **blk1, si
  * case of success, or 0 if there were not enough bytes, in which case the
  * contents of <vptr> are not updated. Wrapping is supported. The buffer's head
  * will NOT be updated. It is illegal to call this function with <ofs> greater
- * than b->data.
+ * than b->data. When fed with bad inputs it will return garbage but will stay
+ * synchronized.
  */
 static inline int b_peek_varint(struct buffer *b, size_t ofs, uint64_t *vptr)
 {
@@ -520,7 +521,7 @@ static inline int b_peek_varint(struct buffer *b, size_t ofs, uint64_t *vptr)
 			data--;
 			if (!data || !(*head & 0x80))
 				break;
-			v += (uint64_t)*head << bits;
+			v += (uint64_t)*head << (bits & 63);
 			bits += 7;
 		}
 	}
