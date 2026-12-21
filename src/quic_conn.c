@@ -1944,7 +1944,10 @@ int qc_check_dcid(struct quic_conn *qc, unsigned char *dcid, size_t dcid_len)
 	 *
 	 * TODO set it to our default CID to avoid this operation next time.
 	 */
-	return quic_cmp_cid_conn(dcid, dcid_len, qc);
+	if (dcid_len == QUIC_HAP_CID_LEN && quic_cmp_cid_conn(dcid, qc))
+		return 1;
+
+	return 0;
 }
 
 /* Wake-up upper layer for sending if all conditions are met :

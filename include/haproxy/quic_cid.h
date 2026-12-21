@@ -30,8 +30,7 @@ void quic_cid_register_seq_num(struct quic_connection_id *conn_id,
                                struct quic_conn *qc);
 
 int quic_cid_insert(struct quic_connection_id *conn_id, int *new_tid);
-int quic_cmp_cid_conn(const unsigned char *cid, size_t cid_len,
-                      struct quic_conn *qc);
+int quic_cmp_cid_conn(const unsigned char *cid, struct quic_conn *qc);
 int quic_get_cid_tid(const unsigned char *cid, size_t cid_len,
                      const struct sockaddr_storage *cli_addr,
                      unsigned char *pos, size_t len);

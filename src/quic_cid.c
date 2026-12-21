@@ -310,13 +310,13 @@ int quic_cid_insert(struct quic_connection_id *conn_id, int *new_tid)
 	return ret;
 }
 
-/* Lookup CID in global CID tree equal to <cid> data with <cid_len> length. If
- * found, ensure CID instance is linked to <qc> connection.
+/* Lookup CID in global CID tree equal to <cid> data, which must be of length
+ * QUIC_HAP_CID_LEN. If found, ensure CID instance is linked to <qc>
+ * connection.
  *
  * Returns a boolean value.
  */
-int quic_cmp_cid_conn(const unsigned char *cid, size_t cid_len,
-                      struct quic_conn *qc)
+int quic_cmp_cid_conn(const unsigned char *cid, struct quic_conn *qc)
 {
 	struct quic_cid_tree *tree;
 	struct quic_connection_id *conn_id;
@@ -326,7 +326,7 @@ int quic_cmp_cid_conn(const unsigned char *cid, size_t cid_len,
 	/* This function is only used on frontend side. */
 	tree = &quic_fe_cid_trees[_quic_cid_tree_idx(cid)];
 	HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
-	node = ebmb_lookup(&tree->root, cid, cid_len);
+	node = ebmb_lookup(&tree->root, cid, QUIC_HAP_CID_LEN);
 	if (node) {
 		conn_id = ebmb_entry(node, struct quic_connection_id, node);
 		if (qc == conn_id->qc)
@@ -354,15 +354,17 @@ int quic_get_cid_tid(const unsigned char *cid, size_t cid_len,
 	struct ebmb_node *node;
 	int cid_tid = -1;
 
-	/* This function is only used on frontend side. */
-	tree = &quic_fe_cid_trees[_quic_cid_tree_idx(cid)];
-	HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
-	node = ebmb_lookup(&tree->root, cid, cid_len);
-	if (node) {
-		conn_id = ebmb_entry(node, struct quic_connection_id, node);
-		cid_tid = HA_ATOMIC_LOAD(&conn_id->tid);
+	if (cid_len == QUIC_HAP_CID_LEN) {
+		/* This function is only used on frontend side. */
+		tree = &quic_fe_cid_trees[_quic_cid_tree_idx(cid)];
+		HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
+		node = ebmb_lookup(&tree->root, cid, QUIC_HAP_CID_LEN);
+		if (node) {
+			conn_id = ebmb_entry(node, struct quic_connection_id, node);
+			cid_tid = HA_ATOMIC_LOAD(&conn_id->tid);
+		}
+		HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
 	}
-	HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
 
 	/* If CID not found, it may be an ODCID, thus not stored in global CID
 	 * tree. Derive it to its associated DCID value and reperform a lookup.
@@ -409,20 +411,22 @@ struct quic_conn *retrieve_qc_conn_from_cid(struct quic_rx_packet *pkt,
                                             int *new_tid)
 {
 	struct quic_conn *qc = NULL;
-	struct ebmb_node *node;
+	struct ebmb_node *node = NULL;
 	struct quic_connection_id *conn_id;
-	struct quic_cid_tree *tree;
+	struct quic_cid_tree *tree = NULL;
 	uint conn_id_tid;
 
 	TRACE_ENTER(QUIC_EV_CONN_RXPKT);
 	*new_tid = -1;
 
-	/* First look into DCID tree.
-	 * This function is only used on frontend side.
-	 */
-	tree = &quic_fe_cid_trees[_quic_cid_tree_idx(pkt->dcid.data)];
-	HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
-	node = ebmb_lookup(&tree->root, pkt->dcid.data, pkt->dcid.len);
+	if (pkt->dcid.len == QUIC_HAP_CID_LEN) {
+		/* First look into DCID tree.
+		 * This function is only used on frontend side.
+		 */
+		tree = &quic_fe_cid_trees[_quic_cid_tree_idx(pkt->dcid.data)];
+		HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
+		node = ebmb_lookup(&tree->root, pkt->dcid.data, QUIC_HAP_CID_LEN);
+	}
 
 	/* If not found on an Initial/0-RTT packet, it could be because an
 	 * ODCID is reused by the client. Calculate the derived CID value to
@@ -434,7 +438,8 @@ struct quic_conn *retrieve_qc_conn_from_cid(struct quic_rx_packet *pkt,
 	     pkt->type == QUIC_PACKET_TYPE_0RTT)) {
 		const struct quic_cid derive_cid = quic_derive_cid(&pkt->dcid, saddr);
 
-		HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
+		if (tree)
+			HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
 
 		tree = &quic_fe_cid_trees[quic_cid_tree_idx(&derive_cid)];
 		HA_RWLOCK_RDLOCK(QC_CID_LOCK, &tree->lock);
@@ -459,7 +464,8 @@ struct quic_conn *retrieve_qc_conn_from_cid(struct quic_rx_packet *pkt,
 	TRACE_DEVEL("found connection", QUIC_EV_CONN_RXPKT, qc);
 
  end:
-	HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
+	if (tree)
+		HA_RWLOCK_RDUNLOCK(QC_CID_LOCK, &tree->lock);
 	TRACE_LEAVE(QUIC_EV_CONN_RXPKT);
 	return qc;
 }
