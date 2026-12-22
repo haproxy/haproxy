@@ -533,6 +533,7 @@ static int qc_parse_ack_frm(struct quic_conn *qc,
 	uint64_t ect0, ect1, ecn_ce;
 	int ret = 0, new_largest_acked_pn = 0;
 	struct quic_tx_packet *pkt, *tmp;
+	struct quic_frame *pfrm, *pfrmbak;
 
 	TRACE_ENTER(QUIC_EV_CONN_PRSAFRM, qc);
 
@@ -650,6 +651,17 @@ static int qc_parse_ack_frm(struct quic_conn *qc,
 
 	ret = 1;
  leave:
+	/* Prevent leak of packets if a fatal error occurred and the local list
+	 * was not handled by qc_notify_cc_of_newly_acked_pkts().
+	 */
+	list_for_each_entry_safe(pkt, tmp, &newly_acked_pkts, list) {
+		/* Use qc_release_frm() even though pfrm copies are marked as acknowledged, as the connection is closing. */
+		list_for_each_entry_safe(pfrm, pfrmbak, &pkt->frms, list)
+			qc_release_frm(qc, pfrm);
+		LIST_DEL_INIT(&pkt->list);
+		quic_tx_packet_refdec(pkt);
+	}
+
 	TRACE_LEAVE(QUIC_EV_CONN_PRSAFRM, qc);
 	return ret;
 
