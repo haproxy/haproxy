@@ -623,8 +623,11 @@ static int qc_parse_ack_frm(struct quic_conn *qc,
 	if (!LIST_ISEMPTY(&newly_acked_pkts)) {
 		unsigned int bytes_lost = 0;
 
-		if (!qc_handle_newly_acked_pkts(qc, &pkt_flags, &newly_acked_pkts))
+		if (!qc_handle_newly_acked_pkts(qc, &pkt_flags, &newly_acked_pkts)) {
+			quic_set_connection_close(qc, quic_err_transport(QC_ERR_INTERNAL_ERROR));
+			qc_notify_err(qc);
 			goto leave;
+		}
 
 		if (new_largest_acked_pn && (pkt_flags & QUIC_FL_TX_PACKET_ACK_ELICITING)) {
 			*rtt_sample = tick_remain(time_sent, now_ms);
