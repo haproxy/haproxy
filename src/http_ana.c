@@ -1062,6 +1062,9 @@ int http_request_forward_body(struct stream *s, struct channel *req, int an_bit)
 		}
 	}
 
+	/* Body analysis is complete, even if output is still blocked. */
+	req->analyse_exp = TICK_ETERNITY;
+
 	if (txn->meth == HTTP_METH_CONNECT)
 		msg->msg_state = HTTP_MSG_TUNNEL;
 	else {
@@ -2310,6 +2313,9 @@ int http_response_forward_body(struct stream *s, struct channel *res, int an_bit
 			goto return_bad_res;
 		}
 	}
+
+	/* Body analysis is complete, even if output is still blocked. */
+	res->analyse_exp = TICK_ETERNITY;
 
 	if (!(txn->flags & TX_CON_WANT_TUN) && !(msg->flags & HTTP_MSGF_XFER_LEN)) {
 		/* One-side tunnel */
