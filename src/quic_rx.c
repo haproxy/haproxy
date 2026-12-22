@@ -1922,6 +1922,18 @@ static struct quic_conn *quic_rx_pkt_retrieve_conn(struct quic_rx_packet *pkt,
 		if (!qc) {
 			struct quic_connection_id *conn_id;
 
+			/* RFC 9000 7.2. Negotiating Connection IDs:
+			 * When an Initial packet is sent by a client that has not previously
+			 * received an Initial or Retry packet from the server, the client
+			 * populates the Destination Connection ID field with an unpredictable
+			 * value. This Destination Connection ID MUST be at least 8 bytes in length.
+			 */
+			if (pkt->dcid.len < QUIC_ODCID_MINLEN) {
+				TRACE_PROTO("dropped packet",
+				            QUIC_EV_CONN_LPKT, NULL, NULL, NULL, pkt->version);
+				goto err;
+			}
+
 			/* Reject INITIAL early if listener limits reached. */
 			if (unlikely(HA_ATOMIC_LOAD(&l->rx.quic_curr_handshake) >=
 			             quic_listener_max_handshake(l))) {
@@ -1985,18 +1997,6 @@ static struct quic_conn *quic_rx_pkt_retrieve_conn(struct quic_rx_packet *pkt,
 					HA_ATOMIC_INC(&prx_counters->retry_sent);
 					goto out;
 				}
-			}
-
-			/* RFC 9000 7.2. Negotiating Connection IDs:
-			 * When an Initial packet is sent by a client that has not previously
-			 * received an Initial or Retry packet from the server, the client
-			 * populates the Destination Connection ID field with an unpredictable
-			 * value. This Destination Connection ID MUST be at least 8 bytes in length.
-			 */
-			if (pkt->dcid.len < QUIC_ODCID_MINLEN) {
-				TRACE_PROTO("dropped packet",
-				            QUIC_EV_CONN_LPKT, NULL, NULL, NULL, pkt->version);
-				goto err;
 			}
 
 			pkt->saddr = dgram->saddr;
