@@ -151,7 +151,7 @@ fi
 
 # determine the release date
 if [ -z "$DATE" ]; then
-	DATE="$(git log -1 --pretty=fuller ${NEWTAG} 2>/dev/null | sed -ne '/^CommitDate:/{s/\(^[^ ]*:\)\|\( [-+].*\)//gp;q}')"
+	DATE="$(git log -1 --no-merges --pretty=fuller ${NEWTAG} 2>/dev/null | sed -ne '/^CommitDate:/{s/\(^[^ ]*:\)\|\( [-+].*\)//gp;q}')"
 	DATE="$(date +%Y/%m/%d -d "$DATE")"
 fi
 YEAR="${DATE%%/*}"
@@ -173,27 +173,27 @@ fi
  echo "Hi,"
  echo
  echo -n "HAProxy $NEWVER was released on $DATE. It added "
- echo -n $(git log --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | wc -l)
+ echo -n $(git log --no-merges --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | wc -l)
  echo " new commits"
  echo "after version $OLD."
  echo
  echo "- per tag :"
- git log --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | cut -f1 -d':' | sort | uniq -c
+ git log --no-merges --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | cut -f1 -d':' | sort | uniq -c
  echo
  echo "major commits :"
- git log --oneline --reverse --format="  - %s" "v$OLD".."$LASTCOM" | grep MAJOR
+ git log --no-merges --oneline --reverse --format="  - %s" "v$OLD".."$LASTCOM" | grep MAJOR
  echo
  echo "- per file :"
  git show "v$OLD".."$LASTCOM" -- src/ | grep ^diff | awk '{ print substr($3,7)}' | sort | uniq -c | sort -nr | head -15
  echo
  echo "- per topic :"
- git log --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | cut -f2 -d':' | awk '{sub("s$","",$1); print $1}' | sort | uniq -c
+ git log --no-merges --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | cut -f2 -d':' | awk '{sub("s$","",$1); print $1}' | sort | uniq -c
  echo
  echo "- sorted changelog :"
- git log --oneline --reverse --format="%h %s" "v$OLD".."$LASTCOM" | while read h s; do
+ git log --no-merges --oneline --format="%h %s" "v$OLD".."$LASTCOM" | sort -k2 | while read h s; do
    h2=$(git log -1 "$h" | grep -om1 'cherry picked from commit [0-9a-f]*' | cut -c27-36)
    echo "${h2:-$h} $s";
- done | sort -k2
+ done
  echo
  echo "#############################################################################################"
 ) >> "$OUTPUT"
@@ -232,7 +232,7 @@ fi
 
 (echo "---"
  echo "Complete changelog :"
- git shortlog "v$OLD".."$LASTCOM"
+ git shortlog --no-merges "v$OLD".."$LASTCOM"
  echo "---"
 ) >> "$OUTPUT"
 
