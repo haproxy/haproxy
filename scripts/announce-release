@@ -190,7 +190,10 @@ fi
  git log --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | cut -f2 -d':' | awk '{sub("s$","",$1); print $1}' | sort | uniq -c
  echo
  echo "- sorted changelog :"
- git log --oneline --reverse --format="%s" "v$OLD".."$LASTCOM" | sort
+ git log --oneline --reverse --format="%h %s" "v$OLD".."$LASTCOM" | while read h s; do
+   h2=$(git log -1 "$h" | grep -om1 'cherry picked from commit [0-9a-f]*' | cut -c27-36)
+   echo "${h2:-$h} $s";
+ done | sort -k2
  echo
  echo "#############################################################################################"
 ) >> "$OUTPUT"
