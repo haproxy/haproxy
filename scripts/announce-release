@@ -156,7 +156,7 @@ if [ -z "$DATE" ]; then
 fi
 YEAR="${DATE%%/*}"
 
-OUTPUT="$DIR/mail-haproxy-$NEWVER.txt"
+OUTPUT="$DIR/mail-haproxy-$NEWVER${PREPARE:+-pre}.txt"
 
 [ -z "$FORCE" ] || rm -f "${OUTPUT}"
 
