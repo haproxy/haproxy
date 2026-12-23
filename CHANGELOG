@@ -1,6 +1,80 @@
 ChangeLog :
 ===========
 
+2026/12/23 : 3.6-dev2
+    - BUG/MEDIUM: quic: fix corrupted datagram during handshake
+    - BUG/MEDIUM: h1-htx: fill start-line fields before adding headers
+    - BUG/MEDIUM: mux-fcgi: don't use the HTX head block as response start-line
+    - BUG/MEDIUM: mux-h1: don't lose chunking if T-E header doesn't fit in obuf
+    - BUG/MEDIUM: htx: preserve an unset first block position on defragmentation
+    - BUG/MAJOR: http-fetch: don't defrag the HTX message when fetching the body
+    - MINOR: http-ana/http-act: don't keep uri pointers when evaluating log-formats
+    - BUG/MEDIUM: flt_http_comp: refresh start-line after adding T-E header
+    - BUG/MEDIUM: flt-decomp: refresh start-line after adding T-E header
+    - BUG/MEDIUM: fcgi-app: refresh start-line after adding C-L header
+    - BUG/MEDIUM: hlua: refresh start-line after adding headers in HTX messages
+    - BUG/MINOR: tcpcheck: refresh start-line after adding headers to the request
+    - BUG/MINOR: haterm: set the response status before adding headers
+    - BUG/MINOR: flt_http_comp: disable fast-forwarding before altering headers
+    - REGTESTS: sample_fetches: verify fetching the body doesn't alter the message
+    - BUG/MEDIUM: chunk: compare buffer sizes to the usable size of trash chunks
+    - BUG/MEDIUM: http-ana: refresh the HTX message after the evaluation of rules
+    - BUG/MEDIUM: mux-h2/mux-quic: only swap rx buffers with the same size
+    - BUG/MEDIUM: cache: don't rely on the HTX size to check the headers size
+    - BUG/MINOR: stream: don't use small buffers in queue if they are not configured
+    - BUG/MEDIUM: mux-h2: fail on headers too large to fit in an empty buffer
+    - DOC: remove non existent fetches
+    - BUG/MAJOR: quic: set the negotiated version with its Initial keys
+    - BUG/MINOR: quic: send a CONNECTION_CLOSE on initial_source_connection_id mismatch
+    - REGTESTS: quic: handle the v2 long header packet types in qclient
+    - REGTESTS: quic: stress the Initial TLS context of a killed connection
+    - REGTESTS: quic: check the CONNECTION_CLOSE on initial_source_connection_id mismatch
+    - MINOR: init: support -dd to force dumpable mode
+    - CLEANUP: list: use the local variable in LIST_DELETE()
+    - MINOR: list: add LIST_CHECK() to check the consistency of an element
+    - MINOR: pools: add cache check consistency checks
+    - MINOR: pools: also print a backtrace when checking inconsistency
+    - CLEANUP: pool: make the pool_head a const in pool_inspect_item()
+    - MINOR: pool: make pool_inspect_item() report its caller when unknown
+    - MINOR: dynbuf: add b_check() to check a buffer's consistency
+    - BUG/MAJOR: quic: only create the mux on error on the backend side
+    - REGTESTS: quic: reproduce error notification before session accept
+    - BUG/MAJOR: quic: do not build a too small Initial packet on small cwnd
+    - TESTS: quic: add a unit test for a short Initial packet not being built
+    - REGTESTS: quic: add a reg-test for the short Initial packet abort
+    - BUG/MINOR: dynbuf: fix the b_check() function for other buffer sizes
+    - MINOR: muxes: strengthen the checks on ->done_ff()
+    - BUILD: quic: silence a "maybe unused" build warning about a test function
+    - BUG/MEDIUM: http: avoid possible quadratic time in http_find_hdr_value_end()
+    - BUG/MEDIUM: mux-h2: reserve the terminator after server-id header
+    - BUG/MEDIUM: ssl-ocsp: check OCSP_REQUEST size before encoding into trash
+    - BUG/MEDIUM: cli: copy the pending payload without swapping buffer structs
+    - BUG/MEDIUM: cache: stop advertising fast-forward when no data remains
+    - BUG/MINOR: buf: normalize an offset equal to b_size() in b_slow_realign_ofs()
+    - BUG/MINOR: buf: fix off-by-one in bl_deinit() leak check
+    - BUG/MINOR: buf: wrap a source offset equal to b_size() in b_move()
+    - CLEANUP: buf: document that b_getblk() may crash on insufficient data
+    - BUG/MINOR: chunk: fix swapped trash buffer free order
+    - BUG/MINOR: htx: reject empty blocks in htx_replace_header()
+    - BUG/MINOR: chunk: fix snprintf() truncation detection in encoders
+    - BUG/MINOR: hpack: make the Huffman padding mask unsigned
+    - MINOR: buf: make the varint decoder ubsan-safe
+    - REGTESTS: fcgi_end_of_request: avoid a reset race in end-of-request test
+    - BUG/MEDIUM: http-ana: always reset analyse_exp after data forwarding
+    - BUG/MAJOR: quic: do not requeue a released idle timer task on ACK
+    - BUG/MEDIUM: h3: properly consume unknown uni-stream
+    - BUG/MAJOR: mux-h2: don't emit a pending RST_STREAM during fast-forward
+    - BUG/MINOR: quic: close connection on ACK STREAM range alloc failure
+    - BUG/MINOR: quic: fix packet memleak after ack handling fatal error
+    - OPTIM/MINOR: quic: reject early packets with too-short CID
+    - BUG/MINOR: quic: do not perform derivation on too-short CID
+    - BUG/MEDIUM: quic: do not perform lookup with CID of invalid length
+    - Merge branch '20261221-sec-fixes-1' into HEAD
+    - SCRIPTS: announce: prepend upstream commit IDs on temporary subjects
+    - SCRIPTS: announce: append -pre to the file name during preparation
+    - BUG/MINOR: mux-h1: don't delay the last fast-forwarded data of a message with c-l
+    - SCRIPTS: announce: ignore merges in lists and counts
+
 2026/12/17 : 3.6-dev1
     - MINOR: quic: initialize the flags of the QUIC ssl_sock_ctx
     - BUG/MINOR: quic: do not use the FD of another thread group's listener
