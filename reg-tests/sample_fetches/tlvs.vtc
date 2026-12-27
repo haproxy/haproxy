@@ -37,6 +37,15 @@ haproxy h1 -conf {
         tcp-request content set-var(sess.third) str(yes) if { fc_pp_tlv(0xED) -m str third }
         http-after-response set-header echo6 %[var(sess.third)]
 
+        # TLV values are read-only: a converter working in place while an ACL
+        # iterates over the occurrences must not alter them. 0xEF is sent twice
+        # below and the second value must still be in upper case after "lower"
+        # was applied to both.
+        tcp-request content set-var(sess.lower) str(yes) if { fc_pp_tlv(0xEF),lower -m str does-not-match }
+        tcp-request content set-var(sess.intact) str(no)
+        tcp-request content set-var(sess.intact) str(yes) if { fc_pp_tlv(0xEF) -m str SECND }
+        http-after-response set-header echo7 %[var(sess.intact)]
+
         http-request return status 200
 } -start
 
@@ -47,8 +56,8 @@ client c1 -connect ${h1_fe1_sock} {
     sendhex "21"
     # TCP4
     sendhex "11"
-    # length of the address (12) + length of the TLVs (14 + 10 + 9 + 131 + 3 * 8)
-    sendhex "00 C8"
+    # length of the address (12) + length of the TLVs (14 + 10 + 9 + 131 + 3 * 8 + 2 * 8)
+    sendhex "00 D8"
     # 127.0.0.1 42 127.0.0.1 1337
     sendhex "7F 00 00 01 7F 00 00 01 00 2A 05 39"
 
@@ -72,6 +81,10 @@ client c1 -connect ${h1_fe1_sock} {
     sendhex "ED 00 05 73 65 63 6E 64"
     sendhex "ED 00 05 74 68 69 72 64"
 
+    # custom type (0xEF) sent twice: "FIRST", "SECND"
+    sendhex "EF 00 05 46 49 52 53 54"
+    sendhex "EF 00 05 53 45 43 4E 44"
+
     txreq -url "/"
     rxresp
     expect resp.status == 200
@@ -81,4 +94,5 @@ client c1 -connect ${h1_fe1_sock} {
     expect resp.http.echo4 == 128
     expect resp.http.echo5 == "no"
     expect resp.http.echo6 == "yes"
+    expect resp.http.echo7 == "yes"
 } -run

@@ -2785,10 +2785,11 @@ int smp_fetch_fc_pp_tlv(const struct arg *args, struct sample *smp, const char *
 		conn_tlv = LIST_ELEM(conn->tlv_list.n, struct conn_tlv_list *, list);
 	list_for_each_entry_from(conn_tlv, &conn->tlv_list, list) {
 		if (conn_tlv->type == idx) {
-			smp->flags |= SMP_F_NOT_LAST;
+			smp->flags |= SMP_F_NOT_LAST | SMP_F_CONST;
 			smp->data.type = SMP_T_STR;
 			smp->data.u.str.area = conn_tlv->value;
 			smp->data.u.str.data = conn_tlv->len;
+			smp->data.u.str.size = 0; /* const, not writable */
 			smp->ctx.p = conn_tlv;
 
 			return 1;
