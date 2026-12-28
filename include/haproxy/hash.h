@@ -50,6 +50,25 @@ static inline uint64_t unsafe_ptr_sig(const void *ptr, const uint64_t *key)
 		     : "x" (*(struct { uint64_t h, l; } *)key)
 		     : "xmm0");
 	ret = value;
+#elif defined(__aarch64__) && (defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_AES))
+	/* arm does the xor first so we're less flexible and we need a last aese
+	 * to get as good a distribution as above.
+	 */
+        asm volatile(
+		     "fmov  d0, %x0\n\t"                    // d0 = zext(value)
+		     "aese  v0.16b, %1.16b\n\t"             // v0 = aese(v0 ^ key)
+		     "aesmc v0.16b, v0.16b\n\t"             // v0 = aesmc(v0) (mix columns)
+		     "aese  v0.16b, %1.16b\n\t"             // v0 = aese(v0 ^ key)
+		     "aesmc v0.16b, v0.16b\n\t"             // v0 = aesmc(v0) (mix columns)
+		     "aese  v0.16b, %1.16b\n\t"             // v0 = aese(v0 ^ key)
+		     "eor   v0.16b, v0.16b, %1.16b\n\t"     // v0 ^= key
+		     "ext   v1.16b, v0.16b, v0.16b, #8\n\t" // v1 = rotl(v0, 64)
+		     "eor   v0.16b, v0.16b, v1.16b\n\t"     // v0 ^= v1  (fold two halves)
+		     "mov   %x0, v0.d[0]\n\t"               // ret = v0
+		     : "+r" (value)
+		     : "w" (*(struct { uint64_t h, l; } *)key)
+		     : "v0", "v1");
+	ret = value;
 #else
 	ret = XXH3(&value, sizeof(value), key[0]) ^ key[1];
 #endif
