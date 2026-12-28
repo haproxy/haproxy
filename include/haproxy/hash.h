@@ -24,6 +24,23 @@
 
 #include <inttypes.h>
 
+#include <haproxy/xxhash.h>
+
+/* Returns a cheap, keyed signature of the pointer <ptr>. This is *not*
+ * cryptographically secure and does *not* claim to even protect the key
+ * against leaks. The main goal is to make some tags very hard to predict for
+ * an attacker and significantly increase the cost of some attacks. The caller
+ * must provide a 128-bit key in key[0..1].
+ */
+static inline uint64_t unsafe_ptr_sig(const void *ptr, const uint64_t *key)
+{
+	const uintptr_t value = (uintptr_t)ptr;
+	uint64_t ret;
+
+	ret = XXH3(&value, sizeof(value), key[0]) ^ key[1];
+	return ret;
+}
+
 unsigned int hash_djb2(const void *input, int len);
 unsigned int hash_wt6(const void *input, int len);
 unsigned int hash_sdbm(const void *input, int len);
