@@ -18,6 +18,54 @@
 
 struct htx htx_empty = { .size = 0, .data = 0, .head  = -1, .tail = -1, .first = -1 };
 
+/* Runs some quic consistency checks on an HTX buffer based on the owning
+ * buffer, mainly sizes and offsets. It does not walk over blocks though.
+ * Its valid to pass an empty buffer (e.g. at release points).
+ */
+void htx_check(const struct htx *htx, const struct buffer *buf)
+{
+	size_t capacity;
+
+	/* first check the buffer */
+	BUG_ON(!buf, "HTX buffer is null");
+
+	if (b_is_null(buf))
+		return;
+
+	/* check the buffer. Note, we can't use b_check() here because the
+	 * buffer pools are not necessarily created yet.
+	 */
+	if (unlikely(!buf->area || buf->data > buf->size ||
+		     buf->head >= buf->size ||
+		     buf->size < sizeof(struct htx)))
+		ABORT_NOW("invalid buffer for HTX");
+
+	/* now check that HTX is OK */
+	BUG_ON(!htx, "HTX is null");
+	BUG_ON((char *)htx != b_orig(buf), "HTX not in buffer");
+	BUG_ON(htx->flags & ~HTX_FL_ALL_FLAGS, "corrupted HTX flags");
+
+	capacity = b_size(buf) - sizeof(*htx);
+	BUG_ON(capacity > UINT32_MAX, "HTX too large");
+	BUG_ON(capacity != htx->size, "HTX size mismatch");
+	BUG_ON(htx->data > htx->size, "HTX data overflow");
+	BUG_ON(htx->hdrs_data > htx->data, "HTX hdrs_data overflow");
+
+	if (htx->head == -1) {
+		/* empty HTX */
+		if (unlikely(htx->tail != -1 || htx->first != -1 ||
+		             htx->data || htx->hdrs_data ||
+		             htx->tail_addr || htx->head_addr || htx->end_addr))
+			ABORT_NOW("invalid empty HTX state");
+		return;
+	}
+
+	/* htx not empty */
+	if (unlikely(htx->head < 0 || htx->tail < htx->head || !htx->data ||
+	             (htx->first != -1 && (htx->first < htx->head || htx->first > htx->tail))))
+		ABORT_NOW("invalid HTX block positions");
+}
+
 
 struct htx_blk *__htx_add_data_type_atonce(struct htx *htx, struct ist data, enum htx_blk_type type);
 
