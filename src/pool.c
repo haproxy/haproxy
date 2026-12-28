@@ -479,6 +479,7 @@ struct pool_head *create_pool_from_reg(const char *name, struct pool_registratio
 			strlcpy2(pool->name, name, sizeof(pool->name));
 		pool->alloc_sz = size + extra;
 		pool->size = size;
+		ha_random64_pair_hashed(&pool->ptr_sig_key[0], &pool->ptr_sig_key[1]);
 		pool->align = alignment;
 		pool->flags = flags;
 		LIST_APPEND(start, &pool->list);
