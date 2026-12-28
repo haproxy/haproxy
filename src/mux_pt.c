@@ -14,6 +14,7 @@
 #include <haproxy/buf.h>
 #include <haproxy/cfgparse.h>
 #include <haproxy/connection.h>
+#include <haproxy/dynbuf.h>
 #include <haproxy/pipe.h>
 #include <haproxy/stconn.h>
 #include <haproxy/stream.h>
@@ -538,6 +539,7 @@ static size_t mux_pt_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count
 		TRACE_DEVEL("read0 on connection", PT_EV_RX_DATA, conn, sc);
 	}
   end:
+	b_check(buf);
 	TRACE_LEAVE(PT_EV_RX_DATA, conn, sc, buf, (size_t[]){ret});
 	return ret;
 }
@@ -549,6 +551,7 @@ static size_t mux_pt_snd_buf(struct stconn *sc, struct buffer *buf, size_t count
 	struct mux_pt_ctx *ctx = conn->ctx;
 	size_t ret;
 
+	b_check(buf);
 	TRACE_ENTER(PT_EV_TX_DATA, conn, sc, buf, (size_t[]){count});
 
 	ret = conn->xprt->snd_buf(conn, conn->xprt_ctx, buf, count, NULL, 0, flags);

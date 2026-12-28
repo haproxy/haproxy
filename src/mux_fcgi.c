@@ -4237,6 +4237,7 @@ static size_t fcgi_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 		fcgi_conn_restart_reading(fconn, 1);
 	}
 
+	b_check(buf);
 	TRACE_LEAVE(FCGI_EV_STRM_RECV, fconn->conn, fstrm);
 	return ret;
 }
@@ -4257,6 +4258,7 @@ static size_t fcgi_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 	struct htx_blk *blk;
 	uint32_t bsize;
 
+	b_check(buf);
 	TRACE_ENTER(FCGI_EV_STRM_SEND, fconn->conn, fstrm, 0, (size_t[]){count});
 
 	/* If we were not just woken because we wanted to send but couldn't,

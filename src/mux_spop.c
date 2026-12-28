@@ -3359,6 +3359,7 @@ static size_t spop_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 		spop_conn_restart_reading(spop_conn, 1);
 	}
 
+	b_check(buf);
 	TRACE_LEAVE(SPOP_EV_STRM_RECV, spop_conn->conn, spop_strm, 0, (size_t[]){ret});
 	return ret;
 }
@@ -3375,6 +3376,7 @@ static size_t spop_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, 
 	size_t total = 0;
 	size_t ret;
 
+	b_check(buf);
 	TRACE_ENTER(SPOP_EV_STRM_SEND, spop_conn->conn, spop_strm, 0, (size_t[]){count});
 
 	/* If we were not just woken because we wanted to send but couldn't,

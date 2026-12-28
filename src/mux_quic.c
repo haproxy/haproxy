@@ -4644,6 +4644,7 @@ static size_t qcm_strm_rcv_buf(struct stconn *sc, struct buffer *buf,
 		}
 	}
  leave:
+	b_check(buf);
 	TRACE_LEAVE(QMUX_EV_STRM_RECV, qcc->conn, qcs);
 
 	return ret;
@@ -4657,6 +4658,7 @@ static size_t qcm_strm_snd_buf(struct stconn *sc, struct buffer *buf,
 	size_t ret = 0;
 	char fin;
 
+	b_check(buf);
 	TRACE_ENTER(QMUX_EV_STRM_SEND, qcs->qcc->conn, qcs);
 
 	/* stream layer has been detached so no transfer must occur after. */

@@ -5348,6 +5348,7 @@ static size_t h1_rcv_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 	}
 
   end:
+	b_check(buf);
 	TRACE_LEAVE(H1_EV_STRM_RECV, h1c->conn, h1s, 0, (size_t[]){ret});
 	return ret;
 }
@@ -5361,6 +5362,7 @@ static size_t h1_snd_buf(struct stconn *sc, struct buffer *buf, size_t count, in
 	struct h1m *h1m;
 	size_t total = 0;
 
+	b_check(buf);
 	if (!h1s)
 		return 0;
 	h1c = h1s->h1c;
