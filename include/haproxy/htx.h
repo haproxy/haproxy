@@ -851,11 +851,14 @@ static inline struct htx *htxbuf(const struct buffer *buf)
 
 	if (b_is_null(buf))
 		return &htx_empty;
+	if (unlikely(!b_orig(buf) || b_size(buf) < sizeof(*htx)))
+		ABORT_NOW("invalid buffer used for HTX storage");
 	htx = ((struct htx *)(buf->area));
 	if (!b_data(buf)) {
 		htx->size = buf->size - sizeof(*htx);
 		htx_reset(htx);
 	}
+	htx_check(htx, buf);
 	return htx;
 }
 
@@ -879,6 +882,10 @@ static inline struct htx *htx_from_buf(struct buffer *buf)
 /* Update <buf> accordingly to the HTX message <htx> */
 static inline void htx_to_buf(struct htx *htx, struct buffer *buf)
 {
+	htx_check(htx, buf);
+	if (b_is_null(buf))
+		return;
+
 	if ((htx->head == -1) &&
 	    !(htx->flags & (HTX_FL_PARSING_ERROR|HTX_FL_PROCESSING_ERROR))) {
 		htx_reset(htx);
