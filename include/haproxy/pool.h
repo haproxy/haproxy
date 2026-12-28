@@ -364,17 +364,18 @@ static inline void *pool_get_from_cache(struct pool_head *pool, const void *call
 	/* allocate hottest objects first */
 	item = LIST_NEXT(&ph->list, typeof(item), by_pool);
 
-	if (unlikely(pool_debugging & (POOL_DBG_COLD_FIRST|POOL_DBG_INTEGRITY))) {
+	if (unlikely(pool_debugging & POOL_DBG_COLD_FIRST)) {
 		/* allocate oldest objects first so as to keep them as long as possible
 		 * in the cache before being reused and maximizing the chance to detect
 		 * an overwrite.
 		 */
-		if (pool_debugging & POOL_DBG_COLD_FIRST)
-			item = LIST_PREV(&ph->list, typeof(item), by_pool);
-
-		if (pool_debugging & POOL_DBG_INTEGRITY)
-			pool_check_pattern(ph, pool, item, caller);
+		item = LIST_PREV(&ph->list, typeof(item), by_pool);
 	}
+
+	pool_cache_check_ptr_sig(pool, item, caller);
+
+	if (unlikely(pool_debugging & POOL_DBG_INTEGRITY))
+		pool_check_pattern(ph, pool, item, caller);
 
 	BUG_ON(&item->by_pool == &ph->list);
 	LIST_CHECK_DELETE(&item->by_pool);

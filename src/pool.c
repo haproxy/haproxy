@@ -24,6 +24,7 @@
 #include <haproxy/debug.h>
 #include <haproxy/errors.h>
 #include <haproxy/global.h>
+#include <haproxy/hash.h>
 #include <haproxy/list.h>
 #include <haproxy/pool.h>
 #include <haproxy/pool-os.h>
@@ -623,9 +624,12 @@ void pool_fill_pattern(struct pool_cache_head *pch, struct pool_cache_item *item
 
 	/* Upgrade the fill_pattern to change about half of the bits
 	 * (to be sure to catch static flag corruption), and apply it.
+	 * The pointer signature is skipped (present if size>=*item+u64).
 	 */
 	u = pch->fill_pattern += ~0UL / 3; // 0x55...55
 	ofs = sizeof(*item) / sizeof(*ptr);
+	if (size >= sizeof(*item) + sizeof(uint64_t))
+		ofs += sizeof(uint64_t) / sizeof(*ptr);
 	while (ofs < size / sizeof(*ptr))
 		ptr[ofs++] = u;
 }
@@ -646,8 +650,15 @@ void pool_check_pattern(struct pool_cache_head *pch, struct pool_head *pool, str
 		return;
 
 	if (pool_debugging & POOL_DBG_INTEGRITY) {
-		/* let's check that all words past *item are equal */
+		/* let's check that all words past *item are equal. We also
+		 * skip the pointer signature if present (it's there whenever
+		 * size >= sizeof(*item)+u64.
+		 */
 		ofs = sizeof(*item) / sizeof(*ptr);
+		if (size >= sizeof(*item) + sizeof(uint64_t))
+			ofs += sizeof(uint64_t) / sizeof(*ptr);
+		if (ofs >= size / sizeof(*ptr))
+			return;
 		u = ptr[ofs++];
 		while (ofs < size / sizeof(*ptr)) {
 			if (unlikely(ptr[ofs] != u)) {
@@ -657,8 +668,12 @@ void pool_check_pattern(struct pool_cache_head *pch, struct pool_head *pool, str
 			ofs++;
 		}
 	} else {
-		/* the pattern was backed up */
+		/* the pattern was backed up, let's check it past the pointer
+		 * signature (it's there whenever size >= sizeof(*item)+u64).
+		 */
 		ofs = sizeof(*item) / sizeof(*ptr);
+		if (size >= sizeof(*item) + sizeof(uint64_t))
+			ofs += sizeof(uint64_t) / sizeof(*ptr);
 		u = !!(pool_debugging & (POOL_DBG_TAG|POOL_DBG_CALLER));
 		while (ofs < size / sizeof(*ptr)) {
 			if (unlikely(ptr[ofs] != ptr[size/sizeof(*ptr) + u + ofs])) {
@@ -696,6 +711,7 @@ static void pool_evict_last_items(struct pool_head *pool, struct pool_cache_head
 	while (released < count && !LIST_ISEMPTY(&ph->list)) {
 		item = LIST_PREV(&ph->list, typeof(item), by_pool);
 		BUG_ON(&item->by_pool == &ph->list);
+		pool_cache_check_ptr_sig(pool, item, caller);
 		if (unlikely(pool_debugging & (POOL_DBG_INTEGRITY|POOL_DBG_BACKUP)))
 			pool_check_pattern(ph, pool, item, caller);
 		LIST_CHECK_DELETE(&item->by_pool);
@@ -807,6 +823,7 @@ void pool_put_to_cache(struct pool_head *pool, void *ptr, const void *caller)
 
 	if (unlikely(pool_debugging & POOL_DBG_INTEGRITY))
 		pool_fill_pattern(ph, item, pool->size);
+	pool_cache_store_ptr_sig(pool, item);
 
 	pool_cache_count++;
 	pool_cache_bytes += pool->size;
@@ -839,6 +856,7 @@ void pool_refill_local_from_shared(struct pool_head *pool, struct pool_cache_hea
 {
 	struct pool_cache_item *item;
 	struct pool_item *ret, *down;
+	void *caller = __builtin_return_address(0);
 	uint bucket;
 	uint count;
 
@@ -881,6 +899,7 @@ void pool_refill_local_from_shared(struct pool_head *pool, struct pool_cache_hea
 	 */
 	count = 0;
 	for (; ret; ret = down) {
+		pool_cache_check_ptr_sig(pool, (struct pool_cache_item *)ret, caller);
 		down = ret->down;
 		item = (struct pool_cache_item *)ret;
 		POOL_DEBUG_TRACE_CALLER(pool, item, NULL);
