@@ -34,10 +34,25 @@
  */
 static inline uint64_t unsafe_ptr_sig(const void *ptr, const uint64_t *key)
 {
-	const uintptr_t value = (uintptr_t)ptr;
+	uintptr_t value = (uintptr_t)ptr;
 	uint64_t ret;
 
+#if defined(__x86_64__) && defined(__AES__)
+	asm volatile(
+		     "movq   %0, %%xmm0\n\t"            // xmm0 = zext(value)
+		     "pxor   %1, %%xmm0\n\t"            // xmm0 ^= xmm1 (key)
+		     "aesenc %%xmm0, %%xmm0\n\t"        // xmm0 = aesenc(xmm0, xmm0)
+		     "aesenc %%xmm0, %%xmm0\n\t"        // xmm0 = aesenc(xmm0, xmm0)
+		     "pshufd $0x4e, %%xmm0, %1\n\t"     // %1 = rotl(xmm0, 64)
+		     "pxor   %1, %%xmm0\n\t"            // xmm0 ^= %1 (fold two halves)
+		     "movq   %%xmm0, %0\n\t"            // ret = xmm0
+		     : "+r" (value)
+		     : "x" (*(struct { uint64_t h, l; } *)key)
+		     : "xmm0");
+	ret = value;
+#else
 	ret = XXH3(&value, sizeof(value), key[0]) ^ key[1];
+#endif
 	return ret;
 }
 
