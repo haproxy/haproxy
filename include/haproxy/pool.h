@@ -26,6 +26,7 @@
 
 #include <haproxy/api.h>
 #include <haproxy/freq_ctr.h>
+#include <haproxy/hash.h>
 #include <haproxy/list.h>
 #include <haproxy/pool-t.h>
 #include <haproxy/thread.h>
@@ -212,6 +213,49 @@ void pool_fill_pattern(struct pool_cache_head *pch, struct pool_cache_item *item
 void pool_check_pattern(struct pool_cache_head *pch, struct pool_head *pool, struct pool_cache_item *item, const void *caller);
 void pool_refill_local_from_shared(struct pool_head *pool, struct pool_cache_head *pch);
 void pool_put_to_shared_cache(struct pool_head *pool, struct pool_item *item);
+
+/* Objects large enough to hold the two cache list elements followed by one
+ * word carry a keyed signature of their own address in that extra word.
+ */
+static inline int pool_cache_has_ptr_sig(const struct pool_head *pool)
+{
+	return pool->size >= sizeof(struct pool_cache_item) + sizeof(uint64_t);
+}
+
+static inline uint64_t pool_cache_ptr_sig(const struct pool_head *pool,
+					  const struct pool_cache_item *item)
+{
+	return unsafe_ptr_sig(item, pool->ptr_sig_key);
+}
+
+static inline void pool_cache_store_ptr_sig(const struct pool_head *pool,
+					    struct pool_cache_item *item)
+{
+	uint64_t sig;
+
+	if (!pool_cache_has_ptr_sig(pool))
+		return;
+
+	sig = pool_cache_ptr_sig(pool, item);
+	*(uint64_t*)(((char *)item) + sizeof(*item)) = sig;
+}
+
+static inline void pool_cache_check_ptr_sig(const struct pool_head *pool,
+					    const struct pool_cache_item *item,
+					    const void *caller)
+{
+	uint64_t sig;
+
+	if (!pool_cache_has_ptr_sig(pool))
+		return;
+
+	sig = *(uint64_t*)(((char *)item) + sizeof(*item));
+	if (unlikely(sig != pool_cache_ptr_sig(pool, item))) {
+		pool_inspect_item("cache pointer signature mismatch", pool, item,
+				  caller, sizeof(*item));
+		ABORT_NOW();
+	}
+}
 
 /* returns the total number of allocated entries for a pool across all buckets */
 static inline uint pool_allocated(const struct pool_head *pool)
