@@ -504,6 +504,8 @@ int fd_set_cloexec(int fd)
 void fd_migrate_on(int fd, uint new_tid)
 {
 	struct thread_info *new_ti = &ha_thread_info[new_tid];
+	int old_tgid = fd_tgid(fd);
+	int old_ltid = my_ffsl(fdtab[fd].thread_mask) - 1;
 
 	/* we must be alone to work on this idle FD. If not, it means that its
 	 * poller is currently waking up and is about to use it, likely to
@@ -523,6 +525,10 @@ void fd_migrate_on(int fd, uint new_tid)
 	 * is supposed to call subscribe() later, to activate polling.
 	 */
 	fd_stop_both(fd);
+
+	/* the polled and update masks are relative to the old group */
+	if (new_ti->tgid != old_tgid && cur_poller.fixup_tgid_takeover)
+		cur_poller.fixup_tgid_takeover(&cur_poller, fd, old_ltid, old_tgid);
 
 	/* we're done with it. As soon as we unlock it, other threads from the
 	 * target group can manipulate it. However it may only disappear once
