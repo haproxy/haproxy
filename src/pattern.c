@@ -1770,7 +1770,7 @@ struct pat_ref_gen *pat_ref_gen_get(struct pat_ref *ref, unsigned int gen_id)
 int pat_ref_gen_delete(struct pat_ref *ref, unsigned int gen_id, const char *key)
 {
 	struct pat_ref_gen *gen;
-	struct pat_ref_elt *elt;
+	struct pat_ref_elt *elt, *elt2;
 
 	gen = pat_ref_gen_get(ref, gen_id);
 	if (!gen)
@@ -1781,7 +1781,11 @@ int pat_ref_gen_delete(struct pat_ref *ref, unsigned int gen_id, const char *key
 	if (!elt)
 		return 0;
 
-	pat_ref_delete_by_ptr(ref, elt);
+	while (elt) {
+		elt2 = cebs_item_next_dup(&gen->elt_root, node, pattern, elt);
+		pat_ref_delete_by_ptr(ref, elt);
+		elt = elt2;
+	}
 	event_hdl_publish(&ref->e_subs, EVENT_HDL_SUB_PAT_REF_DEL, NULL);
 	return 1;
 }
@@ -2294,9 +2298,8 @@ int pat_ref_purge_range(struct pat_ref *ref, uint from, uint to, int budget)
 	done = 1;
 	pat_ref_gen_foreach_safe(gen, gen2, ref) {
 		if (gen->gen_id - from > to - from) {
-			if (from <= to) {
+			if (from <= to && gen->gen_id > to)
 				break;
-			}
 			continue;
 		}
 
