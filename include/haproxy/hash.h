@@ -50,7 +50,7 @@ static inline uint64_t unsafe_ptr_sig(const void *ptr, const uint64_t *key)
 		     : "x" (*(struct { uint64_t h, l; } *)key)
 		     : "xmm0");
 	ret = value;
-#elif defined(__aarch64__) && (defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_AES))
+#elif defined(__linux__) && defined(__aarch64__) && (defined(__ARM_FEATURE_CRYPTO) || defined(__ARM_FEATURE_AES))
 	/* arm does the xor first so we're less flexible and we need a last aese
 	 * to get as good a distribution as above.
 	 */
